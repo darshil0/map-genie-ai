@@ -216,21 +216,27 @@ Response (`200`):
 │   ├── index.css
 │   ├── types.ts
 │   ├── components/
-│   │   ├── AssistantPanel.tsx
-│   │   ├── ControlPanel.tsx
-│   │   ├── ItineraryAnalytics.tsx
-│   │   ├── MapContainer.tsx
-│   │   ├── MapPanel.tsx
-│   │   ├── MobileNav.tsx
-│   │   ├── PlaceForm.tsx
-│   │   └── WeatherWidget.tsx
+│   │   ├── assistant/
+│   │   │   ├── AssistantPanel.tsx
+│   │   │   ├── ItineraryAnalytics.tsx
+│   │   │   └── PlaceForm.tsx
+│   │   ├── layout/
+│   │   │   ├── ControlPanel.tsx
+│   │   │   └── MobileNav.tsx
+│   │   └── map/
+│   │       ├── MapContainer.tsx
+│   │       ├── MapPanel.tsx
+│   │       └── WeatherWidget.tsx
+│   ├── constants/
+│   │   └── categories.ts
 │   ├── data/
 │   │   └── usStatesData.ts
 │   ├── server/
 │   │   └── server.ts
 │   └── utils/
 │       ├── geocoder.ts
-│       └── route.ts
+│       ├── route.ts
+│       └── storage.ts
 ├── tests/
 │   ├── test_backend.ts
 │   └── test_geocoder.ts

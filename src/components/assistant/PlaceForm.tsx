@@ -5,7 +5,7 @@
 
 import React, { useEffect } from "react";
 import { MapPin, X } from "lucide-react";
-import { Place } from "../types";
+import { Place } from "../../types";
 
 interface PlaceFormProps {
   editingPlace: Place | null;

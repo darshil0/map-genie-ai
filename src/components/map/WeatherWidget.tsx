@@ -15,6 +15,7 @@ import {
   CloudLightning,
   RefreshCw,
 } from "lucide-react";
+import { hasValidCoordinates as hasValidCoords } from "../../utils/route";
 
 interface WeatherWidgetProps {
   latitude: number | null;
@@ -33,21 +34,6 @@ interface WeatherData {
   time: string;
 }
 
-function hasValidCoords(
-  latitude: number | null,
-  longitude: number | null,
-): boolean {
-  return (
-    typeof latitude === "number" &&
-    Number.isFinite(latitude) &&
-    latitude >= -90 &&
-    latitude <= 90 &&
-    typeof longitude === "number" &&
-    Number.isFinite(longitude) &&
-    longitude >= -180 &&
-    longitude <= 180
-  );
-}
 
 export default function WeatherWidget({
   latitude,

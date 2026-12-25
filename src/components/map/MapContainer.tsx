@@ -5,7 +5,8 @@
 
 import { useEffect, useRef } from "react";
 import L from "leaflet";
-import { Place, MapLocation } from "../types";
+import { Place, MapLocation } from "../../types";
+import { hasValidCoordinates as hasValidCoords } from "../../utils/route";
 import WeatherWidget from "./WeatherWidget";
 
 interface MapContainerProps {
@@ -17,22 +18,6 @@ interface MapContainerProps {
   centerLocation: MapLocation | null;
   showRouteLines?: boolean;
   showGridLines?: boolean;
-}
-
-function hasValidCoords(
-  lat: number | null | undefined,
-  lng: number | null | undefined,
-): boolean {
-  return (
-    typeof lat === "number" &&
-    Number.isFinite(lat) &&
-    lat >= -90 &&
-    lat <= 90 &&
-    typeof lng === "number" &&
-    Number.isFinite(lng) &&
-    lng >= -180 &&
-    lng <= 180
-  );
 }
 
 export default function MapContainer({

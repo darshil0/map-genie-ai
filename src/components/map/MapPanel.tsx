@@ -6,7 +6,7 @@
 import React from "react";
 import { Loader2, Mic, MicOff, Search, AlertCircle } from "lucide-react";
 import MapContainer from "./MapContainer";
-import { Place, MapLocation } from "../types";
+import { Place, MapLocation } from "../../types";
 
 interface MapPanelProps {
   mobileActiveTab: string;

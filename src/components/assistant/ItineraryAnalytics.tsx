@@ -4,9 +4,9 @@
  */
 
 import React, { useState } from "react";
-import { Place } from "../types";
+import { Place } from "../../types";
 import { BarChart3, ChevronDown, ChevronUp, Map, Route } from "lucide-react";
-import { formatDistance, hasValidCoordinates } from "../utils/route";
+import { formatDistance, hasValidCoordinates } from "../../utils/route";
 
 interface ItineraryAnalyticsProps {
   places: Place[];

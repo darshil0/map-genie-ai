@@ -6,207 +6,34 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Place, Message, MapLocation, SavedRoute } from "./types";
 import { geocodeAddress } from "./utils/geocoder";
-import { computeLegDistancesKm, computeTotalDistanceKm } from "./utils/route";
+import {
+  computeLegDistancesKm,
+  computeTotalDistanceKm,
+  hasValidCoordinates as hasValidCoords,
+} from "./utils/route";
+import {
+  STORAGE_KEYS,
+  isValidLat,
+  isValidLng,
+  isValidLocation,
+  isValidMessage,
+  normalizePlace,
+  normalizeSavedRoute,
+  safeJsonParse,
+} from "./utils/storage";
+import {
+  ALL_CATEGORY_IDS,
+  CATEGORY_CHIPS,
+  CATEGORY_EMOJIS,
+  CATEGORY_LABELS,
+  STARTER_PROMPTS,
+} from "./constants/categories";
 import { US_STATES_DATA } from "./data/usStatesData";
-import ControlPanel from "./components/ControlPanel";
-import MapPanel from "./components/MapPanel";
-import AssistantPanel from "./components/AssistantPanel";
-import PlaceForm from "./components/PlaceForm";
-import MobileNav from "./components/MobileNav";
-
-const STARTER_PROMPTS = [
-  { text: "Cozy coffee shops in Amsterdam", icon: "☕" },
-  { text: "Hidden temples near Kyoto", icon: "🛕" },
-  { text: "Scenic clifftop vistas near Mallorca", icon: "⛰️" },
-  { text: "Art deco buildings in Miami", icon: "🌴" },
-];
-
-const CATEGORY_EMOJIS: Record<string, string> = {
-  cafe: "☕",
-  restaurant: "🍣",
-  museum: "🖼️",
-  temple: "⛩️",
-  park: "🌳",
-  "scenic-overlook": "🌄",
-  historic: "🏰",
-  custom: "📍",
-};
-
-const CATEGORY_LABELS: Record<string, string> = {
-  cafe: "Cafe",
-  restaurant: "Dining",
-  museum: "Museum",
-  temple: "Temple",
-  park: "Park",
-  "scenic-overlook": "Overlook",
-  historic: "Historic",
-  custom: "Custom",
-};
-
-const CATEGORY_CHIPS = [
-  {
-    id: "cafe",
-    label: "Cafes",
-    emoji: "☕",
-    color: "text-indigo-900 bg-indigo-50 border-indigo-200 hover:bg-indigo-100/70",
-  },
-  {
-    id: "restaurant",
-    label: "Dining",
-    emoji: "🍣",
-    color: "text-indigo-900 bg-indigo-50 border-indigo-200 hover:bg-indigo-100/70",
-  },
-  {
-    id: "museum",
-    label: "Museums",
-    emoji: "🖼️",
-    color: "text-indigo-900 bg-indigo-50 border-indigo-200 hover:bg-indigo-100/70",
-  },
-  {
-    id: "temple",
-    label: "Temples",
-    emoji: "⛩️",
-    color: "text-indigo-900 bg-indigo-50 border-indigo-200 hover:bg-indigo-100/70",
-  },
-  {
-    id: "park",
-    label: "Parks",
-    emoji: "🌳",
-    color: "text-teal-900 bg-teal-50 border-teal-200 hover:bg-teal-100/70",
-  },
-  {
-    id: "scenic-overlook",
-    label: "Vistas",
-    emoji: "🌄",
-    color: "text-teal-900 bg-teal-50 border-teal-200 hover:bg-teal-100/70",
-  },
-  {
-    id: "historic",
-    label: "Historic",
-    emoji: "🏰",
-    color: "text-slate-900 bg-slate-100 border-slate-300 hover:bg-slate-200/70",
-  },
-  {
-    id: "custom",
-    label: "Custom",
-    emoji: "📍",
-    color: "text-slate-900 bg-slate-100 border-slate-300 hover:bg-slate-200/70",
-  },
-];
-
-function isValidLat(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= -90 && value <= 90;
-}
-
-function isValidLng(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= -180 && value <= 180;
-}
-
-function hasValidCoords(
-  lat: unknown,
-  lng: unknown,
-): lat is number {
-  return isValidLat(lat) && isValidLng(lng);
-}
-
-function safeJsonParse(raw: string | null): unknown {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-function isValidLocation(value: unknown): value is MapLocation {
-  if (typeof value !== "object" || value === null) return false;
-  const obj = value as Record<string, unknown>;
-  return (
-    typeof obj.name === "string" &&
-    isValidLat(obj.latitude) &&
-    isValidLng(obj.longitude)
-  );
-}
-
-const VALID_GEOCODING_STATUSES = new Set(["idle", "loading", "success", "error"]);
-
-function isValidPlace(value: unknown): value is Place {
-  if (typeof value !== "object" || value === null) return false;
-  const obj = value as Record<string, unknown>;
-  const latValid = obj.latitude === null || isValidLat(obj.latitude);
-  const lngValid = obj.longitude === null || isValidLng(obj.longitude);
-  return (
-    typeof obj.id === "string" &&
-    typeof obj.name === "string" &&
-    typeof obj.description === "string" &&
-    typeof obj.whyMatch === "string" &&
-    typeof obj.emoji === "string" &&
-    typeof obj.address === "string" &&
-    latValid &&
-    lngValid &&
-    typeof obj.geocodingStatus === "string" &&
-    VALID_GEOCODING_STATUSES.has(obj.geocodingStatus) &&
-    typeof obj.category === "string"
-  );
-}
-
-function normalizePlace(value: unknown): Place | null {
-  if (typeof value !== "object" || value === null) return null;
-  const obj = value as Record<string, unknown>;
-  if (typeof obj.id !== "string" || typeof obj.name !== "string" || typeof obj.address !== "string") {
-    return null;
-  }
-  const hasCoords = isValidLat(obj.latitude) && isValidLng(obj.longitude);
-  const rawStatus = typeof obj.geocodingStatus === "string" && VALID_GEOCODING_STATUSES.has(obj.geocodingStatus)
-    ? (obj.geocodingStatus as Place["geocodingStatus"])
-    : hasCoords
-      ? "success"
-      : "idle";
-  const candidate: Place = {
-    id: obj.id,
-    name: obj.name,
-    description: typeof obj.description === "string" ? obj.description : "",
-    whyMatch: typeof obj.whyMatch === "string" ? obj.whyMatch : "",
-    emoji: typeof obj.emoji === "string" ? obj.emoji : "📍",
-    address: obj.address,
-    latitude: hasCoords ? (obj.latitude as number) : null,
-    longitude: hasCoords ? (obj.longitude as number) : null,
-    geocodingStatus: rawStatus === "success" && !hasCoords ? "error" : rawStatus,
-    category: typeof obj.category === "string" ? obj.category : "custom",
-  };
-  return isValidPlace(candidate) ? candidate : null;
-}
-
-function isValidMessage(value: unknown): value is Message {
-  if (typeof value !== "object" || value === null) return false;
-  const obj = value as Record<string, unknown>;
-  return (
-    typeof obj.id === "string" &&
-    (obj.sender === "user" || obj.sender === "assistant") &&
-    typeof obj.text === "string" &&
-    typeof obj.timestamp === "string"
-  );
-}
-
-function normalizeSavedRoute(value: unknown): SavedRoute | null {
-  if (typeof value !== "object" || value === null) return null;
-  const obj = value as Record<string, unknown>;
-  if (typeof obj.name !== "string" || !Array.isArray(obj.places)) return null;
-  const normalizedPlaces = obj.places
-    .map(normalizePlace)
-    .filter((p): p is Place => p !== null);
-  const center =
-    obj.centerLocation === null || obj.centerLocation === undefined
-      ? null
-      : isValidLocation(obj.centerLocation)
-        ? obj.centerLocation
-        : null;
-  return {
-    name: obj.name,
-    places: normalizedPlaces,
-    centerLocation: center,
-  };
-}
+import ControlPanel from "./components/layout/ControlPanel";
+import MapPanel from "./components/map/MapPanel";
+import AssistantPanel from "./components/assistant/AssistantPanel";
+import PlaceForm from "./components/assistant/PlaceForm";
+import MobileNav from "./components/layout/MobileNav";
 
 export default function App() {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -243,14 +70,7 @@ export default function App() {
   const [showRouteLines, setShowRouteLines] = useState(true);
   const [showGridLines, setShowGridLines] = useState(true);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([
-    "cafe",
-    "restaurant",
-    "museum",
-    "temple",
-    "park",
-    "scenic-overlook",
-    "historic",
-    "custom",
+    ...ALL_CATEGORY_IDS,
   ]);
 
   // Saved Routes state
@@ -286,7 +106,7 @@ export default function App() {
   // 1. Initial State Persistence (guarded JSON.parse + shape validation)
   useEffect(() => {
     const parsedRoutes = safeJsonParse(
-      localStorage.getItem("map_genie_custom_saved_routes"),
+      localStorage.getItem(STORAGE_KEYS.savedRoutes),
     );
     if (Array.isArray(parsedRoutes)) {
       const validRoutes = parsedRoutes
@@ -296,13 +116,13 @@ export default function App() {
     }
 
     const parsedMessages = safeJsonParse(
-      localStorage.getItem("map_genie_messages"),
+      localStorage.getItem(STORAGE_KEYS.messages),
     );
     const parsedPlaces = safeJsonParse(
-      localStorage.getItem("map_genie_places"),
+      localStorage.getItem(STORAGE_KEYS.places),
     );
     const parsedLocation = safeJsonParse(
-      localStorage.getItem("map_genie_location"),
+      localStorage.getItem(STORAGE_KEYS.location),
     );
 
     const validMessages = Array.isArray(parsedMessages)
@@ -325,7 +145,7 @@ export default function App() {
       setPlaces(validPlaces);
       setCurrentLocation(validLocation);
       if (parsedLocation !== null && validLocation === null) {
-        localStorage.removeItem("map_genie_location");
+        localStorage.removeItem(STORAGE_KEYS.location);
       }
     } else {
       // Welcome Intro
@@ -346,15 +166,15 @@ export default function App() {
   // 2. Persist State Changes (remove stored location when cleared)
   useEffect(() => {
     if (messages.length > 0) {
-      localStorage.setItem("map_genie_messages", JSON.stringify(messages));
-      localStorage.setItem("map_genie_places", JSON.stringify(places));
+      localStorage.setItem(STORAGE_KEYS.messages, JSON.stringify(messages));
+      localStorage.setItem(STORAGE_KEYS.places, JSON.stringify(places));
       if (currentLocation) {
         localStorage.setItem(
-          "map_genie_location",
+          STORAGE_KEYS.location,
           JSON.stringify(currentLocation),
         );
       } else {
-        localStorage.removeItem("map_genie_location");
+        localStorage.removeItem(STORAGE_KEYS.location);
       }
     }
   }, [messages, places, currentLocation]);
@@ -478,9 +298,9 @@ export default function App() {
 
   // Reset Session
   const resetSession = () => {
-    localStorage.removeItem("map_genie_messages");
-    localStorage.removeItem("map_genie_places");
-    localStorage.removeItem("map_genie_location");
+    localStorage.removeItem(STORAGE_KEYS.messages);
+    localStorage.removeItem(STORAGE_KEYS.places);
+    localStorage.removeItem(STORAGE_KEYS.location);
     setPlaces([]);
     setCurrentLocation(null);
     setActivePlaceId(null);
@@ -950,10 +770,7 @@ export default function App() {
 
     const updated = [...customSavedRoutes, newSavedItem];
     setCustomSavedRoutes(updated);
-    localStorage.setItem(
-      "map_genie_custom_saved_routes",
-      JSON.stringify(updated),
-    );
+    localStorage.setItem(STORAGE_KEYS.savedRoutes, JSON.stringify(updated));
     setNewRouteName("");
   };
 
@@ -961,10 +778,7 @@ export default function App() {
     e.stopPropagation();
     const updated = customSavedRoutes.filter((_, i) => i !== index);
     setCustomSavedRoutes(updated);
-    localStorage.setItem(
-      "map_genie_custom_saved_routes",
-      JSON.stringify(updated),
-    );
+    localStorage.setItem(STORAGE_KEYS.savedRoutes, JSON.stringify(updated));
   };
 
   const handleLoadSavedRoute = (route: (typeof customSavedRoutes)[0]) => {
@@ -1160,16 +974,7 @@ export default function App() {
   };
 
   const handleSelectAllFilters = () => {
-    setSelectedCategories([
-      "cafe",
-      "restaurant",
-      "museum",
-      "temple",
-      "park",
-      "scenic-overlook",
-      "historic",
-      "custom",
-    ]);
+    setSelectedCategories([...ALL_CATEGORY_IDS]);
   };
 
   const handleClearFilters = () => {

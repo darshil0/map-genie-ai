@@ -5,8 +5,8 @@
 
 import React from "react";
 import { Compass, Layers, RotateCcw, Save, Trash2 } from "lucide-react";
-import { Place, SavedRoute } from "../types";
-import { US_STATES_DATA } from "../data/usStatesData";
+import { Place, SavedRoute } from "../../types";
+import { US_STATES_DATA } from "../../data/usStatesData";
 
 interface CategoryChip {
   id: string;

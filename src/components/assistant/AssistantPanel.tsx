@@ -29,12 +29,12 @@ import {
   CheckCircle2,
   Map as MapIcon,
 } from "lucide-react";
-import { Message, Place } from "../types";
+import { Message, Place } from "../../types";
 import ItineraryAnalytics from "./ItineraryAnalytics";
 import {
   buildGoogleMapsDirectionsUrl,
   formatDistance,
-} from "../utils/route";
+} from "../../utils/route";
 
 interface StarterPrompt {
   text: string;
