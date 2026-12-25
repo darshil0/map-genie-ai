@@ -22,6 +22,11 @@ import {
   safeJsonParse,
 } from "./utils/storage";
 import {
+  buildShareUrl,
+  copyTextToClipboard,
+  decodeItineraryFromHash,
+} from "./utils/share";
+import {
   ALL_CATEGORY_IDS,
   CATEGORY_CHIPS,
   CATEGORY_EMOJIS,
@@ -56,6 +61,7 @@ export default function App() {
     type: "success" | "error";
     text: string;
   } | null>(null);
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
 
   // Layout states (3 Panels / 4 Mobile Tabs / Layers)
   const [activeTab, setActiveTab] = useState<"ai" | "planner">("ai");
@@ -139,6 +145,64 @@ export default function App() {
         : isValidLocation(parsedLocation)
           ? parsedLocation
           : null;
+
+    const sharedItinerary = decodeItineraryFromHash(window.location.hash);
+    if (sharedItinerary) {
+      const firstPlotted = sharedItinerary.places.find(
+        (p) =>
+          p.latitude !== null &&
+          p.longitude !== null &&
+          hasValidCoords(p.latitude, p.longitude),
+      );
+      const resolvedCenter =
+        sharedItinerary.centerLocation ??
+        (firstPlotted &&
+        firstPlotted.latitude !== null &&
+        firstPlotted.longitude !== null
+          ? {
+              name: firstPlotted.name,
+              latitude: firstPlotted.latitude,
+              longitude: firstPlotted.longitude,
+            }
+          : null);
+
+      setPlaces(sharedItinerary.places);
+      setCurrentLocation(resolvedCenter);
+      setActivePlaceId(sharedItinerary.places[0].id);
+      setActiveTab("planner");
+      setImportFeedback({
+        type: "success",
+        text: `Loaded shared itinerary (${sharedItinerary.places.length} ${sharedItinerary.places.length === 1 ? "spot" : "spots"}).`,
+      });
+      setMessages([
+        {
+          id: `shared-welcome-${Date.now()}`,
+          sender: "assistant",
+          text: `Loaded a shared itinerary with **${sharedItinerary.places.length} ${sharedItinerary.places.length === 1 ? "stop" : "stops"}**${resolvedCenter ? ` around **${resolvedCenter.name}**` : ""}. You can reorder stops, get directions, or keep refining the route here.`,
+          timestamp: new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+          places: sharedItinerary.places,
+          location: resolvedCenter,
+        },
+      ]);
+
+      // Clear fragment so later edits/refreshes do not reload the initial share link
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${window.location.search}`,
+      );
+
+      // Geocode any shared spots that lacked coordinates
+      sharedItinerary.places
+        .filter((p) => p.geocodingStatus === "loading" && p.address.trim())
+        .forEach((spot) => {
+          void geocodePlaceById(spot.id, spot.address, false);
+        });
+      return;
+    }
 
     if (validMessages.length > 0 && validPlaces !== null) {
       setMessages(validMessages);
@@ -676,6 +740,45 @@ export default function App() {
     }
   };
 
+  // Generate a shareable web link encoding the current itinerary in the URL fragment
+  const handleShareItinerary = async () => {
+    if (places.length === 0) return;
+
+    const { url, tooLong } = buildShareUrl(places, currentLocation);
+    if (tooLong) {
+      setShareUrl(null);
+      setImportFeedback({
+        type: "error",
+        text: "Itinerary is too large for a single link. Use Export JSON instead.",
+      });
+      return;
+    }
+
+    setShareUrl(url);
+    const copied = await copyTextToClipboard(url);
+    setImportFeedback({
+      type: "success",
+      text: copied
+        ? "Share link copied to clipboard."
+        : "Share link ready. Copy it below.",
+    });
+  };
+
+  const handleCopyShareUrl = async () => {
+    if (!shareUrl) return;
+    const copied = await copyTextToClipboard(shareUrl);
+    setImportFeedback({
+      type: copied ? "success" : "error",
+      text: copied
+        ? "Share link copied to clipboard."
+        : "Could not copy automatically. Select the link below.",
+    });
+  };
+
+  const handleDismissShareUrl = () => {
+    setShareUrl(null);
+  };
+
   // Export current itinerary to a downloadable JSON file
   const handleExportItinerary = () => {
     if (places.length === 0) return;
@@ -1048,6 +1151,10 @@ export default function App() {
         openAddForm={openAddForm}
         handleExportItinerary={handleExportItinerary}
         handleImportItinerary={handleImportItinerary}
+        handleShareItinerary={handleShareItinerary}
+        shareUrl={shareUrl}
+        handleCopyShareUrl={handleCopyShareUrl}
+        handleDismissShareUrl={handleDismissShareUrl}
         importFeedback={importFeedback}
         handleCreateFromScratch={handleCreateFromScratch}
         handleMovePlace={handleMovePlace}

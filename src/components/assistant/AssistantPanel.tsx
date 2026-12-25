@@ -28,6 +28,9 @@ import {
   Route,
   CheckCircle2,
   Map as MapIcon,
+  Share2,
+  Copy,
+  X,
 } from "lucide-react";
 import { Message, Place } from "../../types";
 import ItineraryAnalytics from "./ItineraryAnalytics";
@@ -78,6 +81,10 @@ interface AssistantPanelProps {
   openAddForm: () => void;
   handleExportItinerary: () => void;
   handleImportItinerary: (file: File) => void;
+  handleShareItinerary: () => void;
+  shareUrl: string | null;
+  handleCopyShareUrl: () => void;
+  handleDismissShareUrl: () => void;
   importFeedback: { type: "success" | "error"; text: string } | null;
   handleCreateFromScratch: () => void;
   handleMovePlace: (
@@ -119,6 +126,10 @@ export default function AssistantPanel({
   openAddForm,
   handleExportItinerary,
   handleImportItinerary,
+  handleShareItinerary,
+  shareUrl,
+  handleCopyShareUrl,
+  handleDismissShareUrl,
   importFeedback,
   handleCreateFromScratch,
   handleMovePlace,
@@ -430,14 +441,26 @@ export default function AssistantPanel({
           <div className="space-y-4">
             {/* Toolbar */}
             <div className="space-y-2 pb-3 border-b border-[var(--border)] select-none">
-              <button
-                type="button"
-                onClick={openAddForm}
-                className="w-full flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[var(--accent2)] hover:bg-[var(--accent2-hover)] text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span>Add custom spot</span>
-              </button>
+              <div className="grid grid-cols-[1fr_auto] gap-1.5">
+                <button
+                  type="button"
+                  onClick={openAddForm}
+                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[var(--accent2)] hover:bg-[var(--accent2-hover)] text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span>Add custom spot</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShareItinerary}
+                  disabled={totalPlacesCount === 0}
+                  title="Generate a shareable link for this itinerary"
+                  className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-[var(--surface)] hover:bg-[var(--surface2)] border border-[var(--border-strong)] disabled:opacity-40 text-[var(--text)] rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
+                  <span>Share</span>
+                </button>
+              </div>
 
               <input
                 ref={fileInputRef}
@@ -478,6 +501,37 @@ export default function AssistantPanel({
                   <span>Reset</span>
                 </button>
               </div>
+
+              {shareUrl && (
+                <div className="flex items-center gap-1.5 p-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
+                  <input
+                    type="text"
+                    readOnly
+                    value={shareUrl}
+                    aria-label="Shareable itinerary URL"
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="flex-1 min-w-0 bg-[var(--bg)] text-[11px] font-mono px-2.5 py-1.5 rounded-md border border-[var(--border)] text-[var(--text)] select-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopyShareUrl}
+                    aria-label="Copy share link"
+                    title="Copy link"
+                    className="p-1.5 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white transition-colors cursor-pointer shrink-0"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDismissShareUrl}
+                    aria-label="Close share link bar"
+                    title="Dismiss"
+                    className="p-1.5 rounded-md hover:bg-[var(--surface2)] text-[var(--text-muted)] hover:text-[var(--text)] transition-colors cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
 
               {importFeedback && (
                 <div

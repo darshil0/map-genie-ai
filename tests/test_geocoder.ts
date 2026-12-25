@@ -9,6 +9,11 @@ import {
   computeLegDistancesKm,
   computeTotalDistanceKm,
 } from "../src/utils/route";
+import {
+  buildShareUrl,
+  decodeItineraryFromHash,
+  encodeItineraryToHash,
+} from "../src/utils/share";
 import { Place } from "../src/types";
 
 console.log("=========================================");
@@ -174,6 +179,79 @@ async function testRouteUtils() {
   console.log("✅ Passed: Route distances and Directions URLs behave correctly.");
 }
 
+async function testShareUtils() {
+  console.log("🧪 Test: Shareable Itinerary Link Encode/Decode");
+  const sample: Place[] = [
+    {
+      id: "kyoto-1",
+      name: "伏見稲荷大社 Fushimi Inari",
+      description: "Iconic vermilion torii gates.",
+      whyMatch: "Early morning light.",
+      emoji: "⛩️",
+      address: "68 Fukakusa Yabunouchicho, Kyoto",
+      latitude: 0,
+      longitude: 0,
+      geocodingStatus: "success",
+      category: "temple",
+    },
+    {
+      id: "kyoto-2",
+      name: "Café Arabica",
+      description: "",
+      whyMatch: "",
+      emoji: "☕",
+      address: "Arashiyama, Kyoto",
+      latitude: null,
+      longitude: null,
+      geocodingStatus: "error",
+      category: "cafe",
+    },
+  ];
+
+  const { hash, tooLong } = encodeItineraryToHash(sample, {
+    name: "Kyoto 京都",
+    latitude: 0,
+    longitude: 0,
+  });
+  if (tooLong) {
+    throw new Error("FAIL: Small itinerary should not exceed max share length.");
+  }
+
+  const decoded = decodeItineraryFromHash(hash);
+  if (!decoded) {
+    throw new Error("FAIL: Valid share hash failed to decode.");
+  }
+  if (
+    decoded.places.length !== 2 ||
+    decoded.places[0].name !== sample[0].name ||
+    decoded.places[0].emoji !== "⛩️" ||
+    decoded.places[0].latitude !== 0 ||
+    decoded.places[0].longitude !== 0 ||
+    decoded.places[0].geocodingStatus !== "success" ||
+    decoded.places[1].latitude !== null ||
+    decoded.places[1].geocodingStatus !== "loading" ||
+    decoded.centerLocation?.name !== "Kyoto 京都" ||
+    decoded.centerLocation?.latitude !== 0
+  ) {
+    throw new Error(`FAIL: Round-trip mismatch: ${JSON.stringify(decoded)}`);
+  }
+
+  const fullUrl = buildShareUrl(sample, null, "https://example.com/app");
+  if (!fullUrl.url.startsWith("https://example.com/app#itinerary=")) {
+    throw new Error(`FAIL: Unexpected share URL: ${fullUrl.url}`);
+  }
+
+  if (
+    decodeItineraryFromHash("") !== null ||
+    decodeItineraryFromHash("#other=abc") !== null ||
+    decodeItineraryFromHash("#itinerary=!!!invalid!!!") !== null ||
+    decodeItineraryFromHash("#itinerary=eyJ2IjoyLCJwIjpbXX0") !== null
+  ) {
+    throw new Error("FAIL: Invalid share hashes must return null.");
+  }
+  console.log("✅ Passed: Share links encode/decode cleanly and reject invalid hashes.");
+}
+
 async function runTests() {
   try {
     await testEmptyInput();
@@ -182,6 +260,7 @@ async function runTests() {
     await testApiErrorStatus();
     await testSuccessfulGeocoding();
     await testRouteUtils();
+    await testShareUtils();
 
     console.log("=========================================");
     console.log("🎉 ALL GEOCODER TESTS PASSED! ✅");
