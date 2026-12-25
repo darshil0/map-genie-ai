@@ -19,6 +19,8 @@ All notable changes to Map-Genie are documented below. This project follows the 
 - Aligned `index.html` Google Fonts (`Syne`, `DM Sans`, `JetBrains Mono`) and title/meta tags with the design tokens in `src/index.css`, and added `prefers-reduced-motion` and `:focus-visible` rules.
 - Harmonized category filter chips, replaced duplicate emojis beside icons with clean labels, and switched the Assistant/Planner switcher to a segmented control with single-elevation white cards.
 - Removed legacy unused CSS classes (`.bg-mesh-glow`, `.btn-tab`, `.glass-panel`) and decorative pulsing/pinging animations from pins, weather icons, and overlays.
+- Organized `src/components/` into feature folders (`assistant/`, `layout/`, `map/`), extracted shared category constants and starter prompts into `src/constants/categories.ts`, moved `localStorage` keys and shape validators into `src/utils/storage.ts`, and reused `hasValidCoordinates` from `src/utils/route.ts` across `App.tsx`, `MapContainer.tsx`, and `WeatherWidget.tsx`.
+- Streamlined `.gitignore` to Node.js/TypeScript rules by removing obsolete Python entries while preserving `/data/`.
 
 ### Fixed
 - Fixed Tailwind CSS v4 spacing bug by moving base CSS resets inside `@layer base` in `src/index.css` so utility padding and margin classes apply properly.
