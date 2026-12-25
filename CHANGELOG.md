@@ -5,13 +5,20 @@ All notable changes to Map-Genie are documented below. This project follows the 
 ## [Unreleased]
 
 ### Added
+- **Multi-day trip scheduling & time slots**: Group stops into Day 1, Day 2, etc., filter by day or add days (+ Day, up to 30), assign optional `HH:MM` time slots, and reassign stops between days inline or via drag-and-drop.
+- **Route optimization & travel modes**: Nearest-neighbor + 2-opt **Optimize** button scoped per day, **Walk** / **Drive** duration estimates, and **Full route** multi-stop Google Maps links (`origin`, `destination`, `waypoints`, `travelmode`).
+- **Switchable map styles & Drop pin**: Style switcher (`Light`, `Street`, `Terrain`, `Dark`) via `src/constants/mapStyles.ts`, plus **Drop pin** mode to click anywhere on the map and add a stop with exact coordinates.
+- **Undo / Redo history**: 30-step history stack for stop edits, deletions, reordering, day changes, optimization, imports, preset/saved-route loads, and AI replacements (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` / `Ctrl+Y`).
+- **Printable trip summary / PDF view**: `PrintPreviewModal` with day-by-day layout and `@media print` styling.
+- **Trip Budget Calculator**: Persistent planner widget (`BudgetCalculator`) estimating accommodation, dining, and activity costs in `USD`, `EUR`, `GBP`, or `JPY` with per-person and per-day totals.
+- **5-day weather forecast chart**: Expandable interactive forecast visualization (`ForecastChart`) inside `WeatherWidget` using Open-Meteo daily highs, lows, conditions, and precipitation probability.
+- **Shareable itinerary links**: Compact UTF-8-safe Base64URL `#itinerary=` URL generation and decoding (`src/utils/share.ts`, up to 50 stops / 16,000 encoded characters) preserving `day` and `timeSlot` client-side.
+- **Offline support (PWA)**: Service worker and manifest via `vite-plugin-pwa`, Workbox runtime caching (map tiles, Leaflet CDN, Google Fonts, Open-Meteo), generated PNG/SVG icons in `public/`, `OfflineNotice`, `OfflineCacheCard`, and `PWAInstallButton`.
 - Independent floating map location search bar (`MapPanel`) decoupled from the right-panel AI chat composer, with target-scoped voice input (`"map"` vs `"chat"`).
-- Drag-and-drop stop reordering in the **Planner** tab (ID-based so reordering works accurately with category filters enabled).
-- Estimated straight-line leg distances between consecutive stops and total route distance via `src/utils/route.ts`, with unit tests in `tests/test_geocoder.ts`.
-- One-click Google Maps **Directions** link on every suggested and planned stop.
-- Safe JSON itinerary import (2 MB size cap, shape validation, duplicate ID deduplication, and automatic geocoding for stops missing coordinates) with inline status feedback, plus `geocodingStatus` included in JSON exports.
+- Drag-and-drop stop reordering in the **Planner** tab, estimated leg/total distances (`src/utils/route.ts`), one-click Google Maps **Directions** links per stop, and safe JSON itinerary import (2 MB limit, validation, ID deduplication, auto-geocoding) with `geocodingStatus` included in exports.
 
 ### Changed
+- **Organized documentation**: Split detailed documentation into focused guides under `docs/` (`docs/README.md`, `docs/FEATURES.md`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/DEPLOYMENT.md`) and streamlined `README.md` as a concise entry point.
 - Rolled out a cohesive cartographic light-mode UI across `ControlPanel`, `MobileNav`, `MapContainer`, `MapPanel`, `AssistantPanel`, `ItineraryAnalytics`, `WeatherWidget`, and `PlaceForm`.
 - Converted `PlaceForm` into a centered modal dialog with backdrop click and `Escape` key dismissal.
 - Made `ItineraryAnalytics` collapsible (collapsed by default) and hairline-divided, with tabular numerals.
@@ -19,10 +26,17 @@ All notable changes to Map-Genie are documented below. This project follows the 
 - Aligned `index.html` Google Fonts (`Syne`, `DM Sans`, `JetBrains Mono`) and title/meta tags with the design tokens in `src/index.css`, and added `prefers-reduced-motion` and `:focus-visible` rules.
 - Harmonized category filter chips, replaced duplicate emojis beside icons with clean labels, and switched the Assistant/Planner switcher to a segmented control with single-elevation white cards.
 - Removed legacy unused CSS classes (`.bg-mesh-glow`, `.btn-tab`, `.glass-panel`) and decorative pulsing/pinging animations from pins, weather icons, and overlays.
-- Organized `src/components/` into feature folders (`assistant/`, `layout/`, `map/`), extracted shared category constants and starter prompts into `src/constants/categories.ts`, moved `localStorage` keys and shape validators into `src/utils/storage.ts`, and reused `hasValidCoordinates` from `src/utils/route.ts` across `App.tsx`, `MapContainer.tsx`, and `WeatherWidget.tsx`.
+- Organized `src/components/` into feature folders (`assistant/`, `layout/`, `map/`), extracted shared category constants and starter prompts into `src/constants/categories.ts`, map styles/day colors into `src/constants/mapStyles.ts`, `localStorage` keys/safe wrappers/validators into `src/utils/storage.ts`, and reused `hasValidCoordinates` from `src/utils/route.ts`.
 - Streamlined `.gitignore` to Node.js/TypeScript rules by removing obsolete Python entries while preserving `/data/`.
 
 ### Fixed
+- Made undo/redo history updates React 19 `StrictMode`-pure by tracking history synchronously via refs outside state updaters (prevents duplicate history entries on double-invocation).
+- Scoped Planner move up/down reordering and disable states strictly within each day group, stably sorted `filteredPlaces` by day so map pin badges, Planner cards, routes, and print summaries match 1-to-1.
+- Added `computeTotalDistanceByDayKm` (with regression tests in `tests/test_geocoder.ts`) so overall trip distance totals exclude artificial inter-day jumps.
+- Reset stale `activeDayFilter` (and `extraDays`) and routed loads through `commitPlaces` when importing JSON, loading US state presets, recalling saved routes, or applying AI `replace` responses.
+- Enabled the **Optimize** button only when at least one visible day has 3 or more geocoded stops.
+- Closed the map style dropdown on outside clicks or `Escape`, cancelled drop-pin mode on `Escape`, and moved switched tile layers behind overlays/polylines with `.bringToBack()`.
+- Replaced direct `localStorage` calls with exception-safe wrappers (`safeGetStorageItem`, `safeSetStorageItem`, `safeRemoveStorageItem`) and replaced remaining `any` types in `App.tsx` with strict TypeScript interfaces and `unknown` narrowing.
 - Fixed Tailwind CSS v4 spacing bug by moving base CSS resets inside `@layer base` in `src/index.css` so utility padding and margin classes apply properly.
 - Added bottom padding on mobile (`pb-16 lg:pb-0`) and adjusted floating map search bar offsets (`right-14 sm:inset-x-4`) so mobile controls clear both the fixed bottom navigation bar and Leaflet zoom buttons.
 

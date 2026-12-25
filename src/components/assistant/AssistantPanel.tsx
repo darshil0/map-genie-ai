@@ -51,6 +51,7 @@ import {
   formatDistance,
   formatDuration,
   getPlaceDay,
+  hasValidCoordinates,
 } from "../../utils/route";
 import { getDayColor } from "../../constants/mapStyles";
 
@@ -229,7 +230,13 @@ export default function AssistantPanel({
     ]),
   ).sort((a, b) => a - b);
 
-  // Build global visible index lookup so move up/down disable state stays exact
+  const canOptimize = plannerDayGroups.some(
+    ([, stops]) =>
+      stops.filter((p) => hasValidCoordinates(p.latitude, p.longitude)).length >=
+      3,
+  );
+
+  // Build global visible index lookup for numbering matching map pins
   const visibleIndexById = new Map<string, number>();
   filteredPlaces.forEach((p, i) => visibleIndexById.set(p.id, i));
 
@@ -613,8 +620,8 @@ export default function AssistantPanel({
                 <button
                   type="button"
                   onClick={onOptimizeRoute}
-                  disabled={filteredPlaces.length < 3}
-                  title="Reorder stops for the shortest route"
+                  disabled={!canOptimize}
+                  title="Reorder stops for the shortest route within each day"
                   className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 border border-[var(--border)] bg-[var(--surface)] hover:bg-indigo-50 hover:border-indigo-200 hover:text-[var(--accent2)] disabled:opacity-40 text-[var(--text)] rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Sparkles className="w-3.5 h-3.5 shrink-0 text-[var(--accent2)]" />
@@ -835,9 +842,8 @@ export default function AssistantPanel({
                             visibleIndexById.get(place.id) ?? dayIndex;
                           const isActive = place.id === activePlaceId;
                           const isHovered = place.id === hoveredPlaceId;
-                          const isFirst = globalIndex === 0;
-                          const isLast =
-                            globalIndex === filteredPlaces.length - 1;
+                          const isFirst = dayIndex === 0;
+                          const isLast = dayIndex === dayStops.length - 1;
                           const isDragging = draggedPlaceId === place.id;
                           const isDragTarget =
                             dragOverPlaceId === place.id &&
@@ -984,8 +990,8 @@ export default function AssistantPanel({
                                       }
                                       disabled={isFirst}
                                       className="p-1 rounded-md text-[var(--text-muted)] hover:bg-[var(--surface2)] hover:text-[var(--text)] disabled:opacity-25 cursor-pointer transition-colors"
-                                      title="Move stop up"
-                                      aria-label={`Move ${place.name} up`}
+                                      title={`Move stop up in Day ${day}`}
+                                      aria-label={`Move ${place.name} up in Day ${day}`}
                                     >
                                       <ArrowUp className="w-3.5 h-3.5" />
                                     </button>
@@ -996,8 +1002,8 @@ export default function AssistantPanel({
                                       }
                                       disabled={isLast}
                                       className="p-1 rounded-md text-[var(--text-muted)] hover:bg-[var(--surface2)] hover:text-[var(--text)] disabled:opacity-25 cursor-pointer transition-colors"
-                                      title="Move stop down"
-                                      aria-label={`Move ${place.name} down`}
+                                      title={`Move stop down in Day ${day}`}
+                                      aria-label={`Move ${place.name} down in Day ${day}`}
                                     >
                                       <ArrowDown className="w-3.5 h-3.5" />
                                     </button>

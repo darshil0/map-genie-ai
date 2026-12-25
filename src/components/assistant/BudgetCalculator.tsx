@@ -10,7 +10,9 @@ import {
   DEFAULT_TRIP_BUDGET,
   STORAGE_KEYS,
   normalizeTripBudget,
+  safeGetStorageItem,
   safeJsonParse,
+  safeSetStorageItem,
 } from "../../utils/storage";
 
 interface BudgetCalculatorProps {
@@ -60,12 +62,12 @@ function parseInputNumber(raw: string, min: number, max: number): number {
 export default function BudgetCalculator({ places }: BudgetCalculatorProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [budget, setBudget] = useState<TripBudget>(() => {
-    const parsed = safeJsonParse(localStorage.getItem(STORAGE_KEYS.budget));
+    const parsed = safeJsonParse(safeGetStorageItem(STORAGE_KEYS.budget));
     return normalizeTripBudget(parsed);
   });
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.budget, JSON.stringify(budget));
+    safeSetStorageItem(STORAGE_KEYS.budget, JSON.stringify(budget));
   }, [budget]);
 
   const nights = Math.max(0, budget.days - 1);

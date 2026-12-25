@@ -47,6 +47,7 @@ export default function MapContainer({
   onMapPinClick,
 }: MapContainerProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
+  const styleMenuRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const markersRef = useRef<Record<string, L.Marker>>({});
@@ -57,6 +58,7 @@ export default function MapContainer({
   const onPlaceClickRef = useRef(onPlaceClick);
   const onPlaceHoverRef = useRef(onPlaceHover);
   const onMapPinClickRef = useRef(onMapPinClick);
+  const onTogglePinModeRef = useRef(onTogglePinMode);
   const isPinModeRef = useRef(isPinMode);
   const placesByIdRef = useRef<Record<string, Place>>({});
 
@@ -64,8 +66,9 @@ export default function MapContainer({
     onPlaceClickRef.current = onPlaceClick;
     onPlaceHoverRef.current = onPlaceHover;
     onMapPinClickRef.current = onMapPinClick;
+    onTogglePinModeRef.current = onTogglePinMode;
     isPinModeRef.current = isPinMode;
-  }, [onPlaceClick, onPlaceHover, onMapPinClick, isPinMode]);
+  }, [onPlaceClick, onPlaceHover, onMapPinClick, onTogglePinMode, isPinMode]);
 
   useEffect(() => {
     const nextMap: Record<string, Place> = {};
@@ -143,10 +146,12 @@ export default function MapContainer({
     if (tileLayerRef.current) {
       tileLayerRef.current.remove();
     }
-    tileLayerRef.current = L.tileLayer(spec.url, {
+    const nextLayer = L.tileLayer(spec.url, {
       attribution: spec.attribution,
       maxZoom: spec.maxZoom,
     }).addTo(map);
+    nextLayer.bringToBack();
+    tileLayerRef.current = nextLayer;
   }, [mapStyle]);
 
   // 1c. Toggle crosshair cursor while drop-pin mode is active
@@ -158,6 +163,36 @@ export default function MapContainer({
       container.style.cursor = "";
     };
   }, [isPinMode]);
+
+  // 1d. Close style menu on outside click
+  useEffect(() => {
+    if (!isStyleMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        styleMenuRef.current &&
+        !styleMenuRef.current.contains(e.target as Node)
+      ) {
+        setIsStyleMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [isStyleMenuOpen]);
+
+  // 1e. Close style menu or cancel pin mode on Escape
+  useEffect(() => {
+    if (!isStyleMenuOpen && !isPinMode) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (isStyleMenuOpen) {
+        setIsStyleMenuOpen(false);
+      } else if (isPinModeRef.current) {
+        onTogglePinModeRef.current();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isStyleMenuOpen, isPinMode]);
 
   // 2. Center & Smoothly Fly To the active location when requested
   useEffect(() => {
@@ -552,7 +587,7 @@ export default function MapContainer({
 
         <div className="flex flex-wrap items-center gap-1.5 select-none">
           {/* Map Style Switcher */}
-          <div className="relative">
+          <div ref={styleMenuRef} className="relative">
             <button
               type="button"
               onClick={() => setIsStyleMenuOpen((prev) => !prev)}

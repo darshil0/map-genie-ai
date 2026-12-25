@@ -67,6 +67,34 @@ export function safeJsonParse(raw: string | null): unknown {
   }
 }
 
+export function safeGetStorageItem(key: string): string | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function safeSetStorageItem(key: string, value: string): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage quota or privacy-mode access errors
+  }
+}
+
+export function safeRemoveStorageItem(key: string): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage privacy-mode access errors
+  }
+}
+
 export function isValidLocation(value: unknown): value is MapLocation {
   if (typeof value !== "object" || value === null) return false;
   const obj = value as Record<string, unknown>;

@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { Clock, MapPin, Printer, Route, X } from "lucide-react";
 import { MapLocation, Place, TravelMode } from "../../types";
 import {
+  computeTotalDistanceByDayKm,
   computeTotalDistanceKm,
   estimateTravelMinutes,
   formatDistance,
@@ -45,7 +46,7 @@ export default function PrintPreviewModal({
   });
   const sortedDays = Array.from(dayGroups.entries()).sort((a, b) => a[0] - b[0]);
 
-  const totalDistanceKm = computeTotalDistanceKm(places);
+  const totalDistanceKm = computeTotalDistanceByDayKm(places);
   const totalMinutes =
     totalDistanceKm !== null
       ? estimateTravelMinutes(totalDistanceKm, travelMode)

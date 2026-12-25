@@ -8,6 +8,7 @@ import {
   buildGoogleMapsDirectionsUrl,
   buildGoogleMapsMultiStopDirectionsUrl,
   computeLegDistancesKm,
+  computeTotalDistanceByDayKm,
   computeTotalDistanceKm,
   estimateTravelMinutes,
   formatDuration,
@@ -228,6 +229,30 @@ async function testRouteUtils() {
   // Day 1 must stay untouched while Day 2 is optimized
   if (byDay[1].id !== "pFar" || byDay[4].id !== "d2near") {
     throw new Error(`FAIL: Day-scoped optimization mismatched: ${byDay.map((p) => p.id).join(",")}`);
+  }
+
+  // Multi-day total must exclude artificial jump from Day 1's last stop to Day 2's first stop
+  const multiDayStops: Place[] = [
+    { ...sample[0], id: "d1-1", latitude: 0, longitude: 0, day: 1 },
+    { ...sample[0], id: "d1-2", latitude: 1, longitude: 0, day: 1 },
+    { ...sample[0], id: "d2-1", latitude: 10, longitude: 0, day: 2 },
+    { ...sample[0], id: "d2-2", latitude: 11, longitude: 0, day: 2 },
+  ];
+  const byDayDist = computeTotalDistanceByDayKm(multiDayStops);
+  if (byDayDist === null || Math.abs(byDayDist - 222.39) > 1) {
+    throw new Error(`FAIL: Expected ~222.39 km excluding inter-day jump, got ${byDayDist}`);
+  }
+
+  // Also works when stops are interleaved across days
+  const interleavedStops: Place[] = [
+    multiDayStops[0],
+    multiDayStops[2],
+    multiDayStops[1],
+    multiDayStops[3],
+  ];
+  const interleavedDist = computeTotalDistanceByDayKm(interleavedStops);
+  if (interleavedDist === null || Math.abs(interleavedDist - 222.39) > 1) {
+    throw new Error(`FAIL: Expected ~222.39 km for interleaved multi-day stops, got ${interleavedDist}`);
   }
 
   console.log("✅ Passed: Route distances, durations, optimization, and Directions URLs behave correctly.");

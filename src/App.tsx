@@ -15,7 +15,7 @@ import {
 import { geocodeAddress } from "./utils/geocoder";
 import {
   computeLegDistancesKm,
-  computeTotalDistanceKm,
+  computeTotalDistanceByDayKm,
   getPlaceDay,
   hasValidCoordinates as hasValidCoords,
   optimizePlacesByDay,
@@ -28,7 +28,10 @@ import {
   isValidMessage,
   normalizePlace,
   normalizeSavedRoute,
+  safeGetStorageItem,
   safeJsonParse,
+  safeRemoveStorageItem,
+  safeSetStorageItem,
 } from "./utils/storage";
 import {
   buildShareUrl,
@@ -51,6 +54,29 @@ import PrintPreviewModal from "./components/assistant/PrintPreviewModal";
 import MobileNav from "./components/layout/MobileNav";
 import OfflineNotice from "./components/layout/OfflineNotice";
 import { useOnlineStatus } from "./hooks/useOnlineStatus";
+
+interface SpeechRecognitionResultEvent {
+  results: ArrayLike<ArrayLike<{ transcript: string }>>;
+}
+
+interface SpeechRecognitionInstance {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onstart: (() => void) | null;
+  onresult: ((event: SpeechRecognitionResultEvent) => void) | null;
+  onerror: ((event: Event) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
+
+interface WindowWithSpeech extends Window {
+  SpeechRecognition?: SpeechRecognitionConstructor;
+  webkitSpeechRecognition?: SpeechRecognitionConstructor;
+}
 
 export default function App() {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -96,7 +122,7 @@ export default function App() {
 
   // Map styles, drop-pin mode, travel mode, and multi-day filter state
   const [mapStyle, setMapStyle] = useState<MapStyleId>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.mapStyle);
+    const saved = safeGetStorageItem(STORAGE_KEYS.mapStyle);
     return saved === "light" ||
       saved === "street" ||
       saved === "terrain" ||
@@ -105,7 +131,7 @@ export default function App() {
       : "light";
   });
   const [travelMode, setTravelMode] = useState<TravelMode>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.travelMode);
+    const saved = safeGetStorageItem(STORAGE_KEYS.travelMode);
     return saved === "driving" ? "driving" : "walking";
   });
   const [isPinMode, setIsPinMode] = useState(false);
@@ -146,14 +172,24 @@ export default function App() {
   });
 
   const chatBottomRef = useRef<HTMLDivElement>(null);
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const listeningTargetRef = useRef<"map" | "chat">("chat");
   const placesRef = useRef<Place[]>(places);
+  const historyPastRef = useRef<Place[][]>(historyPast);
+  const historyFutureRef = useRef<Place[][]>(historyFuture);
   const selectedCategoriesRef = useRef<string[]>(selectedCategories);
 
   useEffect(() => {
     placesRef.current = places;
   }, [places]);
+
+  useEffect(() => {
+    historyPastRef.current = historyPast;
+  }, [historyPast]);
+
+  useEffect(() => {
+    historyFutureRef.current = historyFuture;
+  }, [historyFuture]);
 
   useEffect(() => {
     selectedCategoriesRef.current = selectedCategories;
@@ -162,7 +198,7 @@ export default function App() {
   // 1. Initial State Persistence (guarded JSON.parse + shape validation)
   useEffect(() => {
     const parsedRoutes = safeJsonParse(
-      localStorage.getItem(STORAGE_KEYS.savedRoutes),
+      safeGetStorageItem(STORAGE_KEYS.savedRoutes),
     );
     if (Array.isArray(parsedRoutes)) {
       const validRoutes = parsedRoutes
@@ -172,13 +208,13 @@ export default function App() {
     }
 
     const parsedMessages = safeJsonParse(
-      localStorage.getItem(STORAGE_KEYS.messages),
+      safeGetStorageItem(STORAGE_KEYS.messages),
     );
     const parsedPlaces = safeJsonParse(
-      localStorage.getItem(STORAGE_KEYS.places),
+      safeGetStorageItem(STORAGE_KEYS.places),
     );
     const parsedLocation = safeJsonParse(
-      localStorage.getItem(STORAGE_KEYS.location),
+      safeGetStorageItem(STORAGE_KEYS.location),
     );
 
     const validMessages = Array.isArray(parsedMessages)
@@ -259,7 +295,7 @@ export default function App() {
       setPlaces(validPlaces);
       setCurrentLocation(validLocation);
       if (parsedLocation !== null && validLocation === null) {
-        localStorage.removeItem(STORAGE_KEYS.location);
+        safeRemoveStorageItem(STORAGE_KEYS.location);
       }
     } else {
       // Welcome Intro
@@ -280,61 +316,79 @@ export default function App() {
   // 2. Persist State Changes (remove stored location when cleared)
   useEffect(() => {
     if (messages.length > 0) {
-      localStorage.setItem(STORAGE_KEYS.messages, JSON.stringify(messages));
-      localStorage.setItem(STORAGE_KEYS.places, JSON.stringify(places));
+      safeSetStorageItem(STORAGE_KEYS.messages, JSON.stringify(messages));
+      safeSetStorageItem(STORAGE_KEYS.places, JSON.stringify(places));
       if (currentLocation) {
-        localStorage.setItem(
+        safeSetStorageItem(
           STORAGE_KEYS.location,
           JSON.stringify(currentLocation),
         );
       } else {
-        localStorage.removeItem(STORAGE_KEYS.location);
+        safeRemoveStorageItem(STORAGE_KEYS.location);
       }
     }
   }, [messages, places, currentLocation]);
 
   // Persist map style and travel mode preferences
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.mapStyle, mapStyle);
+    safeSetStorageItem(STORAGE_KEYS.mapStyle, mapStyle);
   }, [mapStyle]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.travelMode, travelMode);
+    safeSetStorageItem(STORAGE_KEYS.travelMode, travelMode);
   }, [travelMode]);
 
-  // Helper to commit a places change while capturing an undo snapshot
+  // Helper to commit a places change while capturing an undo snapshot (StrictMode-pure: no nested setState)
   const MAX_HISTORY_STEPS = 30;
   const commitPlaces = (updater: (current: Place[]) => Place[]) => {
-    setPlaces((current) => {
-      const next = updater(current);
-      if (next === current) return current;
-      setHistoryPast((prev) => [...prev.slice(-(MAX_HISTORY_STEPS - 1)), current]);
-      setHistoryFuture([]);
-      return next;
-    });
+    const current = placesRef.current;
+    const next = updater(current);
+    if (next === current) return;
+
+    const nextPast = [...historyPastRef.current.slice(-(MAX_HISTORY_STEPS - 1)), current];
+    placesRef.current = next;
+    historyPastRef.current = nextPast;
+    historyFutureRef.current = [];
+
+    setPlaces(next);
+    setHistoryPast(nextPast);
+    setHistoryFuture([]);
   };
 
   const handleUndo = () => {
-    setHistoryPast((prevPast) => {
-      if (prevPast.length === 0) return prevPast;
-      const previous = prevPast[prevPast.length - 1];
-      setHistoryFuture((prevFuture) => [placesRef.current, ...prevFuture]);
-      setPlaces(previous);
-      return prevPast.slice(0, -1);
-    });
+    const past = historyPastRef.current;
+    if (past.length === 0) return;
+
+    const previous = past[past.length - 1];
+    const nextPast = past.slice(0, -1);
+    const nextFuture = [placesRef.current, ...historyFutureRef.current];
+
+    placesRef.current = previous;
+    historyPastRef.current = nextPast;
+    historyFutureRef.current = nextFuture;
+
+    setPlaces(previous);
+    setHistoryPast(nextPast);
+    setHistoryFuture(nextFuture);
   };
 
   const handleRedo = () => {
-    setHistoryFuture((prevFuture) => {
-      if (prevFuture.length === 0) return prevFuture;
-      const [next, ...rest] = prevFuture;
-      setHistoryPast((prevPast) => [
-        ...prevPast.slice(-(MAX_HISTORY_STEPS - 1)),
-        placesRef.current,
-      ]);
-      setPlaces(next);
-      return rest;
-    });
+    const future = historyFutureRef.current;
+    if (future.length === 0) return;
+
+    const [next, ...rest] = future;
+    const nextPast = [
+      ...historyPastRef.current.slice(-(MAX_HISTORY_STEPS - 1)),
+      placesRef.current,
+    ];
+
+    placesRef.current = next;
+    historyPastRef.current = nextPast;
+    historyFutureRef.current = rest;
+
+    setPlaces(next);
+    setHistoryPast(nextPast);
+    setHistoryFuture(rest);
   };
 
   // Global keyboard shortcuts for Undo (Ctrl/Cmd+Z) and Redo (Ctrl/Cmd+Shift+Z / Ctrl+Y)
@@ -374,9 +428,9 @@ export default function App() {
 
   // 3. Setup Web Speech Recognition Hook
   useEffect(() => {
+    const win = window as WindowWithSpeech;
     const SpeechRecognition =
-      (window as any).SpeechRecognition ||
-      (window as any).webkitSpeechRecognition;
+      win.SpeechRecognition || win.webkitSpeechRecognition;
     if (SpeechRecognition) {
       const rec = new SpeechRecognition();
       rec.continuous = false;
@@ -388,8 +442,8 @@ export default function App() {
         setMicError(null);
       };
 
-      rec.onresult = (event: any) => {
-        const transcript = event.results[0][0].transcript;
+      rec.onresult = (event) => {
+        const transcript = event.results[0]?.[0]?.transcript;
         if (transcript) {
           if (listeningTargetRef.current === "map") {
             setMapSearchError(null);
@@ -400,7 +454,7 @@ export default function App() {
         }
       };
 
-      rec.onerror = (e: any) => {
+      rec.onerror = (e) => {
         console.error("Speech Recognition Error:", e);
         setMicError(
           "Microphone error occurred. Try speaking clearly or type instead.",
@@ -491,9 +545,12 @@ export default function App() {
 
   // Reset Session
   const resetSession = () => {
-    localStorage.removeItem(STORAGE_KEYS.messages);
-    localStorage.removeItem(STORAGE_KEYS.places);
-    localStorage.removeItem(STORAGE_KEYS.location);
+    safeRemoveStorageItem(STORAGE_KEYS.messages);
+    safeRemoveStorageItem(STORAGE_KEYS.places);
+    safeRemoveStorageItem(STORAGE_KEYS.location);
+    placesRef.current = [];
+    historyPastRef.current = [];
+    historyFutureRef.current = [];
     setPlaces([]);
     setCurrentLocation(null);
     setActivePlaceId(null);
@@ -736,7 +793,7 @@ export default function App() {
     }
   };
 
-  // Swap Order of Places by ID so move up/down works correctly with category/day filters active
+  // Swap order of visible stops strictly within the same trip day
   const handleMovePlace = (
     placeId: string,
     direction: "up" | "down",
@@ -744,23 +801,27 @@ export default function App() {
   ) => {
     e?.stopPropagation();
     commitPlaces((currentList) => {
-      const visibleIds = currentList
+      const target = currentList.find((p) => p.id === placeId);
+      if (!target) return currentList;
+
+      const targetDay = getPlaceDay(target);
+      const dayVisibleIds = currentList
         .filter(
           (p) =>
             selectedCategoriesRef.current.includes(p.category || "custom") &&
-            (activeDayFilter === null || getPlaceDay(p) === activeDayFilter),
+            getPlaceDay(p) === targetDay,
         )
         .map((p) => p.id);
-      const visibleIndex = visibleIds.indexOf(placeId);
+      const visibleIndex = dayVisibleIds.indexOf(placeId);
       if (visibleIndex === -1) return currentList;
 
       const swapVisibleIndex =
         direction === "up" ? visibleIndex - 1 : visibleIndex + 1;
-      if (swapVisibleIndex < 0 || swapVisibleIndex >= visibleIds.length) {
+      if (swapVisibleIndex < 0 || swapVisibleIndex >= dayVisibleIds.length) {
         return currentList;
       }
 
-      const swapTargetId = visibleIds[swapVisibleIndex];
+      const swapTargetId = dayVisibleIds[swapVisibleIndex];
       const fullIndexA = currentList.findIndex((p) => p.id === placeId);
       const fullIndexB = currentList.findIndex((p) => p.id === swapTargetId);
       if (fullIndexA === -1 || fullIndexB === -1) return currentList;
@@ -824,7 +885,12 @@ export default function App() {
 
   // Full manual reset to construct itinerary completely from scratch
   const handleCreateFromScratch = () => {
+    placesRef.current = [];
+    historyPastRef.current = [];
+    historyFutureRef.current = [];
     setPlaces([]);
+    setHistoryPast([]);
+    setHistoryFuture([]);
     setCurrentLocation(null);
     setActivePlaceId(null);
     setActiveDayFilter(null);
@@ -926,7 +992,7 @@ export default function App() {
           hasValidCoords(p.latitude, p.longitude),
       );
 
-      setPlaces(importedPlaces);
+      commitPlaces(() => importedPlaces);
       if (validCenter) {
         setCurrentLocation(validCenter);
       } else if (
@@ -941,6 +1007,8 @@ export default function App() {
         });
       }
       setActivePlaceId(importedPlaces[0].id);
+      setActiveDayFilter(null);
+      setExtraDays(1);
       setActiveTab("planner");
       setImportFeedback({
         type: "success",
@@ -1057,8 +1125,10 @@ export default function App() {
     const selected = US_STATES_DATA.find((s) => s.name === stateName);
     if (!selected) return;
 
-    // Load places
-    setPlaces(selected.spots);
+    // Load places (undoable) and reset day filter so loaded itinerary is visible
+    commitPlaces(() => selected.spots);
+    setActiveDayFilter(null);
+    setExtraDays(1);
 
     // Set map focus
     setCurrentLocation({
@@ -1098,7 +1168,7 @@ export default function App() {
 
     const updated = [...customSavedRoutes, newSavedItem];
     setCustomSavedRoutes(updated);
-    localStorage.setItem(STORAGE_KEYS.savedRoutes, JSON.stringify(updated));
+    safeSetStorageItem(STORAGE_KEYS.savedRoutes, JSON.stringify(updated));
     setNewRouteName("");
   };
 
@@ -1106,11 +1176,13 @@ export default function App() {
     e.stopPropagation();
     const updated = customSavedRoutes.filter((_, i) => i !== index);
     setCustomSavedRoutes(updated);
-    localStorage.setItem(STORAGE_KEYS.savedRoutes, JSON.stringify(updated));
+    safeSetStorageItem(STORAGE_KEYS.savedRoutes, JSON.stringify(updated));
   };
 
   const handleLoadSavedRoute = (route: (typeof customSavedRoutes)[0]) => {
-    setPlaces(route.places);
+    commitPlaces(() => route.places);
+    setActiveDayFilter(null);
+    setExtraDays(1);
     setCurrentLocation(route.centerLocation);
     if (route.places.length > 0) {
       setActivePlaceId(route.places[0].id);
@@ -1212,25 +1284,35 @@ export default function App() {
 
       // C. Model new generated spots with null coordinates and 'loading' geocodingStatus
       const formattedSpots: Place[] = (Array.isArray(spots) ? spots : []).map(
-        (spot: any, idx: number) => ({
-          id: `spot-${Date.now()}-${idx}`,
-          name: typeof spot.name === "string" ? spot.name : "Unnamed Spot",
-          description:
-            typeof spot.description === "string" ? spot.description : "",
-          whyMatch: typeof spot.whyMatch === "string" ? spot.whyMatch : "",
-          emoji: typeof spot.emoji === "string" ? spot.emoji : "📍",
-          address: typeof spot.address === "string" ? spot.address : "",
-          latitude: null,
-          longitude: null,
-          geocodingStatus: "loading",
-          category:
-            typeof spot.category === "string" ? spot.category : "custom",
-        }),
+        (rawSpot: unknown, idx: number) => {
+          const spot =
+            rawSpot && typeof rawSpot === "object"
+              ? (rawSpot as Record<string, unknown>)
+              : {};
+          return {
+            id: `spot-${Date.now()}-${idx}`,
+            name: typeof spot.name === "string" ? spot.name : "Unnamed Spot",
+            description:
+              typeof spot.description === "string" ? spot.description : "",
+            whyMatch: typeof spot.whyMatch === "string" ? spot.whyMatch : "",
+            emoji: typeof spot.emoji === "string" ? spot.emoji : "📍",
+            address: typeof spot.address === "string" ? spot.address : "",
+            latitude: null,
+            longitude: null,
+            geocodingStatus: "loading",
+            category:
+              typeof spot.category === "string" ? spot.category : "custom",
+          };
+        },
       );
 
       // Update places based on validated server mode ("append" or "replace")
       const shouldAppend = mode === "append";
-      setPlaces((currentList) =>
+      if (!shouldAppend) {
+        setActiveDayFilter(null);
+        setExtraDays(1);
+      }
+      commitPlaces((currentList) =>
         shouldAppend ? [...currentList, ...formattedSpots] : [...formattedSpots],
       );
 
@@ -1257,14 +1339,18 @@ export default function App() {
       formattedSpots.forEach((spot) => {
         void geocodePlaceById(spot.id, spot.address, false);
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const errorMessage =
+        err instanceof Error && err.message
+          ? err.message
+          : "An unexpected error occurred.";
       console.error("Failed loading Map Genie travel spots:", err);
       setMessages((prev) => [
         ...prev,
         {
           id: `err-${Date.now()}`,
           sender: "assistant",
-          text: `🚨 **Map Connection Failed**: ${err.message || "An unexpected error occurred."}\n\nCould not query Gemini Flash successfully. Please try again!`,
+          text: `🚨 **Map Connection Failed**: ${errorMessage}\n\nCould not query Gemini Flash successfully. Please try again!`,
           timestamp: new Date().toLocaleTimeString([], {
             hour: "2-digit",
             minute: "2-digit",
@@ -1301,14 +1387,16 @@ export default function App() {
     return Array.from(daySet).sort((a, b) => a - b);
   }, [places, extraDays]);
 
-  // Memoize filtered places so map effects do not rerun unnecessarily every render
+  // Memoize filtered places stably sorted by trip day so map badges, Planner cards, routes, and print view match 1-to-1
   const filteredPlaces = useMemo(
     () =>
-      places.filter(
-        (place) =>
-          selectedCategories.includes(place.category || "custom") &&
-          (activeDayFilter === null || getPlaceDay(place) === activeDayFilter),
-      ),
+      places
+        .filter(
+          (place) =>
+            selectedCategories.includes(place.category || "custom") &&
+            (activeDayFilter === null || getPlaceDay(place) === activeDayFilter),
+        )
+        .sort((a, b) => getPlaceDay(a) - getPlaceDay(b)),
     [places, selectedCategories, activeDayFilter],
   );
 
@@ -1318,7 +1406,7 @@ export default function App() {
   );
 
   const totalDistanceKm = useMemo(
-    () => computeTotalDistanceKm(filteredPlaces),
+    () => computeTotalDistanceByDayKm(filteredPlaces),
     [filteredPlaces],
   );
 

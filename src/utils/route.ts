@@ -99,6 +99,31 @@ export function computeTotalDistanceKm(places: Place[]): number | null {
 }
 
 /**
+ * Sums intra-day route distances separately so multi-day totals do not include
+ * artificial jumps between the last stop of one day and the first stop of the next.
+ */
+export function computeTotalDistanceByDayKm(places: Place[]): number | null {
+  const byDay = new Map<number, Place[]>();
+  places.forEach((place) => {
+    const day = getPlaceDay(place);
+    const list = byDay.get(day) ?? [];
+    list.push(place);
+    byDay.set(day, list);
+  });
+
+  let total = 0;
+  let count = 0;
+  byDay.forEach((dayStops) => {
+    const dayDist = computeTotalDistanceKm(dayStops);
+    if (dayDist !== null && Number.isFinite(dayDist)) {
+      total += dayDist;
+      count += 1;
+    }
+  });
+  return count > 0 ? total : null;
+}
+
+/**
  * Estimates travel duration in minutes from straight-line km with a mild detour factor.
  */
 export function estimateTravelMinutes(
