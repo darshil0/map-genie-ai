@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Map Genie">
+  <rect width="512" height="512" rx="108" fill="#0f766e" />
+  <circle cx="256" cy="256" r="154" fill="none" stroke="#ffffff" stroke-width="24" />
+  <circle cx="256" cy="256" r="118" fill="none" stroke="#99f6e4" stroke-width="6" stroke-dasharray="10 14" opacity="0.65" />
+  <polygon points="256,126 302,256 256,282 210,256" fill="#ffffff" />
+  <polygon points="256,386 302,256 256,282 210,256" fill="#99f6e4" />
+  <circle cx="256" cy="256" r="18" fill="#0f766e" stroke="#ffffff" stroke-width="8" />
+</svg>

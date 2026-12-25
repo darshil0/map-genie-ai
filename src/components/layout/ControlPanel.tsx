@@ -7,6 +7,7 @@ import React from "react";
 import { Compass, Layers, RotateCcw, Save, Trash2 } from "lucide-react";
 import { Place, SavedRoute } from "../../types";
 import { US_STATES_DATA } from "../../data/usStatesData";
+import OfflineCacheCard from "./OfflineCacheCard";
 
 interface CategoryChip {
   id: string;
@@ -35,6 +36,11 @@ interface ControlPanelProps {
   customSavedRoutes: SavedRoute[];
   handleLoadSavedRoute: (route: SavedRoute) => void;
   handleDeleteSavedRoute: (index: number, e: React.MouseEvent) => void;
+  isOnline: boolean;
+  cachedTileCount: number | null;
+  hasServiceWorker: boolean;
+  onRefreshCacheStats: () => void;
+  onClearMapTileCache: () => void;
 }
 
 export default function ControlPanel({
@@ -57,6 +63,11 @@ export default function ControlPanel({
   customSavedRoutes,
   handleLoadSavedRoute,
   handleDeleteSavedRoute,
+  isOnline,
+  cachedTileCount,
+  hasServiceWorker,
+  onRefreshCacheStats,
+  onClearMapTileCache,
 }: ControlPanelProps) {
   return (
     <aside
@@ -289,6 +300,17 @@ export default function ControlPanel({
             </p>
           )}
         </section>
+
+        {/* Offline Cache & Install */}
+        <OfflineCacheCard
+          isOnline={isOnline}
+          cachedTileCount={cachedTileCount}
+          hasServiceWorker={hasServiceWorker}
+          onRefreshCacheStats={onRefreshCacheStats}
+          onClearMapTileCache={onClearMapTileCache}
+          activePlacesCount={places.length}
+          savedRoutesCount={customSavedRoutes.length}
+        />
       </div>
     </aside>
   );

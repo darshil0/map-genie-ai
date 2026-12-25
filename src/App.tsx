@@ -39,6 +39,8 @@ import MapPanel from "./components/map/MapPanel";
 import AssistantPanel from "./components/assistant/AssistantPanel";
 import PlaceForm from "./components/assistant/PlaceForm";
 import MobileNav from "./components/layout/MobileNav";
+import OfflineNotice from "./components/layout/OfflineNotice";
+import { useOnlineStatus } from "./hooks/useOnlineStatus";
 
 export default function App() {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -62,6 +64,15 @@ export default function App() {
     text: string;
   } | null>(null);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const {
+    isOnline,
+    isOfflineReady,
+    dismissOfflineReady,
+    hasServiceWorker,
+    cachedTileCount,
+    refreshCacheStats,
+    clearMapTileCache,
+  } = useOnlineStatus();
 
   // Layout states (3 Panels / 4 Mobile Tabs / Layers)
   const [activeTab, setActiveTab] = useState<"ai" | "planner">("ai");
@@ -336,6 +347,13 @@ export default function App() {
   const handleMapSearch = async () => {
     const trimmed = mapSearchQuery.trim();
     if (!trimmed || isSearchingMap) return;
+
+    if (!navigator.onLine) {
+      setMapSearchError(
+        "You are offline. Saved itineraries and cached map tiles remain available.",
+      );
+      return;
+    }
 
     setIsSearchingMap(true);
     setMapSearchError(null);
@@ -928,6 +946,23 @@ export default function App() {
     setActiveTab("ai");
     setMobileActiveTab("chat");
 
+    if (!navigator.onLine) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `offline-${Date.now()}`,
+          sender: "assistant",
+          text: "You're currently offline. Your saved itineraries, custom stops, and previously viewed map tiles remain available on this device. Reconnect to ask for new AI suggestions.",
+          timestamp: new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        },
+      ]);
+      setIsLoading(false);
+      return;
+    }
+
     try {
       // B. Post to Gemini backend
       const response = await fetch("/api/chat", {
@@ -1085,89 +1120,103 @@ export default function App() {
   };
 
   return (
-    <div className="flex flex-col lg:flex-row h-screen w-screen overflow-hidden bg-[var(--bg)] text-[var(--text)] font-sans relative pb-16 lg:pb-0">
-      <ControlPanel
-        mobileActiveTab={mobileActiveTab}
-        resetSession={resetSession}
-        showRouteLines={showRouteLines}
-        setShowRouteLines={setShowRouteLines}
-        showGridLines={showGridLines}
-        setShowGridLines={setShowGridLines}
-        handleSelectAllFilters={handleSelectAllFilters}
-        handleClearFilters={handleClearFilters}
-        selectedCategories={selectedCategories}
-        toggleCategoryFilter={toggleCategoryFilter}
-        categoryChips={CATEGORY_CHIPS}
-        handleLoadStatePreset={handleLoadStatePreset}
-        newRouteName={newRouteName}
-        setNewRouteName={setNewRouteName}
-        places={places}
-        handleSaveCurrentRoute={handleSaveCurrentRoute}
-        customSavedRoutes={customSavedRoutes}
-        handleLoadSavedRoute={handleLoadSavedRoute}
-        handleDeleteSavedRoute={handleDeleteSavedRoute}
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[var(--bg)] text-[var(--text)] font-sans relative pb-16 lg:pb-0">
+      <OfflineNotice
+        isOnline={isOnline}
+        isOfflineReady={isOfflineReady}
+        onDismissOfflineReady={dismissOfflineReady}
+        cachedTileCount={cachedTileCount}
       />
 
-      <MapPanel
-        mobileActiveTab={mobileActiveTab}
-        filteredPlaces={filteredPlaces}
-        activePlaceId={activePlaceId}
-        hoveredPlaceId={hoveredPlaceId}
-        handleCardClick={handleCardClick}
-        setHoveredPlaceId={setHoveredPlaceId}
-        currentLocation={currentLocation}
-        showRouteLines={showRouteLines}
-        showGridLines={showGridLines}
-        toggleListening={toggleListening}
-        isListening={isListening}
-        listeningTarget={listeningTarget}
-        mapSearchQuery={mapSearchQuery}
-        setMapSearchQuery={handleMapSearchQueryChange}
-        isSearchingMap={isSearchingMap}
-        mapSearchError={mapSearchError}
-        handleMapSearch={handleMapSearch}
-      />
+      <div className="flex flex-col lg:flex-row flex-1 min-h-0 overflow-hidden">
+        <ControlPanel
+          mobileActiveTab={mobileActiveTab}
+          resetSession={resetSession}
+          showRouteLines={showRouteLines}
+          setShowRouteLines={setShowRouteLines}
+          showGridLines={showGridLines}
+          setShowGridLines={setShowGridLines}
+          handleSelectAllFilters={handleSelectAllFilters}
+          handleClearFilters={handleClearFilters}
+          selectedCategories={selectedCategories}
+          toggleCategoryFilter={toggleCategoryFilter}
+          categoryChips={CATEGORY_CHIPS}
+          handleLoadStatePreset={handleLoadStatePreset}
+          newRouteName={newRouteName}
+          setNewRouteName={setNewRouteName}
+          places={places}
+          handleSaveCurrentRoute={handleSaveCurrentRoute}
+          customSavedRoutes={customSavedRoutes}
+          handleLoadSavedRoute={handleLoadSavedRoute}
+          handleDeleteSavedRoute={handleDeleteSavedRoute}
+          isOnline={isOnline}
+          cachedTileCount={cachedTileCount}
+          hasServiceWorker={hasServiceWorker}
+          onRefreshCacheStats={() => void refreshCacheStats()}
+          onClearMapTileCache={() => void clearMapTileCache()}
+        />
 
-      <AssistantPanel
-        mobileActiveTab={mobileActiveTab}
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        setIsFormOpen={setIsFormOpen}
-        filteredPlaces={filteredPlaces}
-        totalPlacesCount={places.length}
-        legDistancesKm={legDistancesKm}
-        totalDistanceKm={totalDistanceKm}
-        messages={messages}
-        isLoading={isLoading}
-        activePlaceId={activePlaceId}
-        hoveredPlaceId={hoveredPlaceId}
-        setHoveredPlaceId={setHoveredPlaceId}
-        handleCardClick={handleCardClick}
-        openEditForm={openEditForm}
-        handleDeletePlace={handleDeletePlace}
-        handleSendMessage={handleSendMessage}
-        starterPrompts={STARTER_PROMPTS}
-        categoryLabels={CATEGORY_LABELS}
-        openAddForm={openAddForm}
-        handleExportItinerary={handleExportItinerary}
-        handleImportItinerary={handleImportItinerary}
-        handleShareItinerary={handleShareItinerary}
-        shareUrl={shareUrl}
-        handleCopyShareUrl={handleCopyShareUrl}
-        handleDismissShareUrl={handleDismissShareUrl}
-        importFeedback={importFeedback}
-        handleCreateFromScratch={handleCreateFromScratch}
-        handleMovePlace={handleMovePlace}
-        handleReorderPlace={handleReorderPlace}
-        handleRetryGeocode={handleRetryGeocode}
-        chatBottomRef={chatBottomRef}
-        micError={micError}
-        toggleListening={toggleListening}
-        isListening={isListening}
-        listeningTarget={listeningTarget}
-        inputMessage={inputMessage}
-        setInputMessage={setInputMessage}
-      />
+        <MapPanel
+          mobileActiveTab={mobileActiveTab}
+          filteredPlaces={filteredPlaces}
+          activePlaceId={activePlaceId}
+          hoveredPlaceId={hoveredPlaceId}
+          handleCardClick={handleCardClick}
+          setHoveredPlaceId={setHoveredPlaceId}
+          currentLocation={currentLocation}
+          showRouteLines={showRouteLines}
+          showGridLines={showGridLines}
+          toggleListening={toggleListening}
+          isListening={isListening}
+          listeningTarget={listeningTarget}
+          mapSearchQuery={mapSearchQuery}
+          setMapSearchQuery={handleMapSearchQueryChange}
+          isSearchingMap={isSearchingMap}
+          mapSearchError={mapSearchError}
+          handleMapSearch={handleMapSearch}
+        />
+
+        <AssistantPanel
+          mobileActiveTab={mobileActiveTab}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          setIsFormOpen={setIsFormOpen}
+          filteredPlaces={filteredPlaces}
+          totalPlacesCount={places.length}
+          legDistancesKm={legDistancesKm}
+          totalDistanceKm={totalDistanceKm}
+          messages={messages}
+          isLoading={isLoading}
+          activePlaceId={activePlaceId}
+          hoveredPlaceId={hoveredPlaceId}
+          setHoveredPlaceId={setHoveredPlaceId}
+          handleCardClick={handleCardClick}
+          openEditForm={openEditForm}
+          handleDeletePlace={handleDeletePlace}
+          handleSendMessage={handleSendMessage}
+          starterPrompts={STARTER_PROMPTS}
+          categoryLabels={CATEGORY_LABELS}
+          openAddForm={openAddForm}
+          handleExportItinerary={handleExportItinerary}
+          handleImportItinerary={handleImportItinerary}
+          handleShareItinerary={handleShareItinerary}
+          shareUrl={shareUrl}
+          handleCopyShareUrl={handleCopyShareUrl}
+          handleDismissShareUrl={handleDismissShareUrl}
+          importFeedback={importFeedback}
+          handleCreateFromScratch={handleCreateFromScratch}
+          handleMovePlace={handleMovePlace}
+          handleReorderPlace={handleReorderPlace}
+          handleRetryGeocode={handleRetryGeocode}
+          chatBottomRef={chatBottomRef}
+          micError={micError}
+          toggleListening={toggleListening}
+          isListening={isListening}
+          listeningTarget={listeningTarget}
+          inputMessage={inputMessage}
+          setInputMessage={setInputMessage}
+        />
+      </div>
 
       {isFormOpen && (
         <PlaceForm
