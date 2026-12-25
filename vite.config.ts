@@ -51,7 +51,8 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
-              urlPattern: /^https:\/\/[a-z0-9-]+\.basemaps\.cartocdn\.com\/.*/i,
+              urlPattern:
+                /^https:\/\/(?:[a-z0-9-]+\.basemaps\.cartocdn\.com|[a-z0-9-]+\.tile\.openstreetmap\.org|[a-z0-9-]+\.tile\.opentopomap\.org)\/.*/i,
               handler: "CacheFirst",
               options: {
                 cacheName: "map-tiles-cache",

@@ -6,8 +6,13 @@
 import { geocodeAddress } from "../src/utils/geocoder";
 import {
   buildGoogleMapsDirectionsUrl,
+  buildGoogleMapsMultiStopDirectionsUrl,
   computeLegDistancesKm,
   computeTotalDistanceKm,
+  estimateTravelMinutes,
+  formatDuration,
+  optimizePlacesByDay,
+  optimizeRouteOrder,
 } from "../src/utils/route";
 import {
   buildShareUrl,
@@ -176,7 +181,56 @@ async function testRouteUtils() {
   if (!addrUrl.startsWith("https://www.google.com/maps/dir/?api=1&destination=")) {
     throw new Error(`FAIL: Unexpected address directions URL: ${addrUrl}`);
   }
-  console.log("✅ Passed: Route distances and Directions URLs behave correctly.");
+
+  // Travel duration estimates
+  const walkMin = estimateTravelMinutes(1, "walking");
+  const driveMin = estimateTravelMinutes(10, "driving");
+  if (walkMin <= 0 || driveMin <= 0 || formatDuration(95) !== "1h 35m") {
+    throw new Error(`FAIL: Unexpected travel time formatting: walk=${walkMin}, drive=${driveMin}`);
+  }
+
+  // Multi-stop Google Maps URL
+  const multiUrl = buildGoogleMapsMultiStopDirectionsUrl(sample, "walking");
+  if (
+    !multiUrl ||
+    !multiUrl.includes("origin=0%2C0") ||
+    !multiUrl.includes("travelmode=walking") ||
+    !multiUrl.includes("waypoints=")
+  ) {
+    throw new Error(`FAIL: Unexpected multi-stop directions URL: ${multiUrl}`);
+  }
+
+  // Shortest-order optimization should visit closer stop (1,0) before farther stop (5,0)
+  const zigZag: Place[] = [
+    { ...sample[0], id: "p0", latitude: 0, longitude: 0, day: 1 },
+    { ...sample[0], id: "pFar", latitude: 5, longitude: 0, day: 1 },
+    { ...sample[0], id: "pNear", latitude: 1, longitude: 0, day: 1 },
+    { ...sample[2], id: "pUnresolved", day: 1 },
+  ];
+  const optimized = optimizeRouteOrder(zigZag);
+  if (
+    optimized[0].id !== "p0" ||
+    optimized[1].id !== "pNear" ||
+    optimized[2].id !== "pFar" ||
+    optimized[3].id !== "pUnresolved"
+  ) {
+    throw new Error(`FAIL: Unexpected optimization order: ${optimized.map((p) => p.id).join(",")}`);
+  }
+  const byDay = optimizePlacesByDay(
+    [
+      ...zigZag.slice(0, 3),
+      { ...sample[0], id: "d2a", latitude: 0, longitude: 0, day: 2 },
+      { ...sample[0], id: "d2far", latitude: 4, longitude: 0, day: 2 },
+      { ...sample[0], id: "d2near", latitude: 1, longitude: 0, day: 2 },
+    ],
+    2,
+  );
+  // Day 1 must stay untouched while Day 2 is optimized
+  if (byDay[1].id !== "pFar" || byDay[4].id !== "d2near") {
+    throw new Error(`FAIL: Day-scoped optimization mismatched: ${byDay.map((p) => p.id).join(",")}`);
+  }
+
+  console.log("✅ Passed: Route distances, durations, optimization, and Directions URLs behave correctly.");
 }
 
 async function testShareUtils() {
@@ -205,6 +259,8 @@ async function testShareUtils() {
       longitude: null,
       geocodingStatus: "error",
       category: "cafe",
+      day: 2,
+      timeSlot: "14:30",
     },
   ];
 
@@ -230,6 +286,8 @@ async function testShareUtils() {
     decoded.places[0].geocodingStatus !== "success" ||
     decoded.places[1].latitude !== null ||
     decoded.places[1].geocodingStatus !== "loading" ||
+    decoded.places[1].day !== 2 ||
+    decoded.places[1].timeSlot !== "14:30" ||
     decoded.centerLocation?.name !== "Kyoto 京都" ||
     decoded.centerLocation?.latitude !== 0
   ) {

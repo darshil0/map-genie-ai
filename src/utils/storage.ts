@@ -18,6 +18,8 @@ export const STORAGE_KEYS = {
   location: "map_genie_location",
   savedRoutes: "map_genie_custom_saved_routes",
   budget: "map_genie_budget",
+  mapStyle: "map_genie_map_style",
+  travelMode: "map_genie_travel_mode",
 } as const;
 
 export const DEFAULT_TRIP_BUDGET: TripBudget = {
@@ -113,6 +115,16 @@ export function normalizePlace(value: unknown): Place | null {
       : hasCoords
         ? "success"
         : "idle";
+  const rawDay = obj.day;
+  const normalizedDay =
+    typeof rawDay === "number" && Number.isFinite(rawDay) && rawDay >= 1
+      ? Math.min(30, Math.floor(rawDay))
+      : undefined;
+  const rawTime = obj.timeSlot;
+  const normalizedTime =
+    typeof rawTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(rawTime.trim())
+      ? rawTime.trim()
+      : undefined;
   const candidate: Place = {
     id: obj.id,
     name: obj.name,
@@ -124,6 +136,8 @@ export function normalizePlace(value: unknown): Place | null {
     longitude: hasCoords ? (obj.longitude as number) : null,
     geocodingStatus: rawStatus === "success" && !hasCoords ? "error" : rawStatus,
     category: typeof obj.category === "string" ? obj.category : "custom",
+    ...(normalizedDay !== undefined ? { day: normalizedDay } : {}),
+    ...(normalizedTime !== undefined ? { timeSlot: normalizedTime } : {}),
   };
   return isValidPlace(candidate) ? candidate : null;
 }

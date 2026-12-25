@@ -21,6 +21,8 @@ interface CompactPlace {
   w?: string;
   la?: number;
   lo?: number;
+  dy?: number;
+  t?: string;
 }
 
 interface CompactSharePayload {
@@ -96,6 +98,12 @@ export function encodeItineraryToHash(
       ) {
         entry.la = Number(p.latitude.toFixed(5));
         entry.lo = Number(p.longitude.toFixed(5));
+      }
+      if (typeof p.day === "number" && p.day >= 2) {
+        entry.dy = Math.min(30, Math.floor(p.day));
+      }
+      if (p.timeSlot) {
+        entry.t = clampString(p.timeSlot, 8);
       }
       return entry;
     });
@@ -186,6 +194,8 @@ export function decodeItineraryFromHash(hash: string): SharedItinerary | null {
       latitude: hasCoords ? item.la : null,
       longitude: hasCoords ? item.lo : null,
       geocodingStatus: hasCoords ? "success" : "loading",
+      day: typeof item.dy === "number" ? item.dy : undefined,
+      timeSlot: typeof item.t === "string" ? item.t : undefined,
     });
 
     if (normalized) {

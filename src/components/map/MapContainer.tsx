@@ -3,10 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
-import { Place, MapLocation } from "../../types";
-import { hasValidCoordinates as hasValidCoords } from "../../utils/route";
+import { Layers, MapPin, X } from "lucide-react";
+import { Place, MapLocation, MapStyleId } from "../../types";
+import { getPlaceDay, hasValidCoordinates as hasValidCoords } from "../../utils/route";
+import {
+  getDayColor,
+  MAP_STYLE_BY_ID,
+  MAP_STYLES,
+} from "../../constants/mapStyles";
 import WeatherWidget from "./WeatherWidget";
 
 interface MapContainerProps {
@@ -18,6 +24,11 @@ interface MapContainerProps {
   centerLocation: MapLocation | null;
   showRouteLines?: boolean;
   showGridLines?: boolean;
+  mapStyle: MapStyleId;
+  onMapStyleChange: (style: MapStyleId) => void;
+  isPinMode: boolean;
+  onTogglePinMode: () => void;
+  onMapPinClick: (lat: number, lng: number) => void;
 }
 
 export default function MapContainer({
@@ -29,21 +40,32 @@ export default function MapContainer({
   centerLocation,
   showRouteLines = true,
   showGridLines = true,
+  mapStyle,
+  onMapStyleChange,
+  isPinMode,
+  onTogglePinMode,
+  onMapPinClick,
 }: MapContainerProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
   const markersRef = useRef<Record<string, L.Marker>>({});
   const routePolylinesRef = useRef<L.Polyline[]>([]);
+  const [isStyleMenuOpen, setIsStyleMenuOpen] = useState(false);
 
   // Capture latest callbacks and places map in refs to avoid stale closures in Leaflet event handlers
   const onPlaceClickRef = useRef(onPlaceClick);
   const onPlaceHoverRef = useRef(onPlaceHover);
+  const onMapPinClickRef = useRef(onMapPinClick);
+  const isPinModeRef = useRef(isPinMode);
   const placesByIdRef = useRef<Record<string, Place>>({});
 
   useEffect(() => {
     onPlaceClickRef.current = onPlaceClick;
     onPlaceHoverRef.current = onPlaceHover;
-  }, [onPlaceClick, onPlaceHover]);
+    onMapPinClickRef.current = onMapPinClick;
+    isPinModeRef.current = isPinMode;
+  }, [onPlaceClick, onPlaceHover, onMapPinClick, isPinMode]);
 
   useEffect(() => {
     const nextMap: Record<string, Place> = {};
@@ -75,15 +97,20 @@ export default function MapContainer({
     // Zoom controls on bottom right to clear space
     L.control.zoom({ position: "bottomright" }).addTo(map);
 
-    // Beautiful premium light tiles (CartoDB Positron)
-    L.tileLayer(
-      "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-      {
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        maxZoom: 20,
-      },
-    ).addTo(map);
+    // Initial map tile layer
+    const initialStyle = MAP_STYLE_BY_ID[mapStyle] || MAP_STYLE_BY_ID.light;
+    const tileLayer = L.tileLayer(initialStyle.url, {
+      attribution: initialStyle.attribution,
+      maxZoom: initialStyle.maxZoom,
+    }).addTo(map);
+    tileLayerRef.current = tileLayer;
+
+    // Click anywhere on map to drop a pin when Pin Mode is active
+    map.on("click", (e: L.LeafletMouseEvent) => {
+      if (isPinModeRef.current) {
+        onMapPinClickRef.current(e.latlng.lat, e.latlng.lng);
+      }
+    });
 
     mapInstanceRef.current = map;
 
@@ -103,9 +130,34 @@ export default function MapContainer({
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
+        tileLayerRef.current = null;
       }
     };
   }, []);
+
+  // 1b. Switch base tile layer when mapStyle changes
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const spec = MAP_STYLE_BY_ID[mapStyle] || MAP_STYLE_BY_ID.light;
+    if (tileLayerRef.current) {
+      tileLayerRef.current.remove();
+    }
+    tileLayerRef.current = L.tileLayer(spec.url, {
+      attribution: spec.attribution,
+      maxZoom: spec.maxZoom,
+    }).addTo(map);
+  }, [mapStyle]);
+
+  // 1c. Toggle crosshair cursor while drop-pin mode is active
+  useEffect(() => {
+    const container = mapContainerRef.current;
+    if (!container) return;
+    container.style.cursor = isPinMode ? "crosshair" : "";
+    return () => {
+      container.style.cursor = "";
+    };
+  }, [isPinMode]);
 
   // 2. Center & Smoothly Fly To the active location when requested
   useEffect(() => {
@@ -232,9 +284,11 @@ export default function MapContainer({
       }
 
       if (isResolved) {
+        const dayColor = getDayColor(getPlaceDay(place));
         const seqBadge = document.createElement("div");
         seqBadge.className =
-          "absolute -top-1 -left-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-indigo-700 text-[10px] font-mono tabular-nums font-semibold text-white border border-white shadow-sm";
+          "absolute -top-1 -left-1 flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10px] font-mono tabular-nums font-semibold text-white border border-white shadow-sm";
+        seqBadge.style.backgroundColor = dayColor;
         seqBadge.textContent = String(routeSeqNumber);
         iconWrapper.appendChild(seqBadge);
       }
@@ -269,8 +323,12 @@ export default function MapContainer({
       popupMeta.className =
         "mt-1 text-[11px] text-slate-500 font-sans flex items-center gap-1.5";
       const spotNumEl = document.createElement("span");
-      spotNumEl.className = "font-mono tabular-nums font-semibold text-indigo-700";
-      spotNumEl.textContent = `Stop ${routeSeqNumber}`;
+      spotNumEl.className = "font-mono tabular-nums font-semibold";
+      spotNumEl.style.color = getDayColor(getPlaceDay(place));
+      const dayNum = getPlaceDay(place);
+      spotNumEl.textContent = place.timeSlot
+        ? `Day ${dayNum} · ${place.timeSlot}`
+        : `Day ${dayNum} · Stop ${routeSeqNumber}`;
       popupMeta.appendChild(spotNumEl);
 
       const metaSep = document.createElement("span");
@@ -426,42 +484,44 @@ export default function MapContainer({
 
     if (!showRouteLines) return;
 
-    // Filter places that have valid coordinates in their defined order (0 is valid)
-    const latLngs = places
-      .map((place) => {
-        if (
-          hasValidCoords(place.latitude, place.longitude) &&
-          place.latitude !== null &&
-          place.longitude !== null
-        ) {
-          return [place.latitude, place.longitude] as [number, number];
-        }
-        return null;
-      })
-      .filter((coord): coord is [number, number] => coord !== null);
+    // Draw color-coded polylines per day so multi-day itineraries read clearly on the map
+    const byDay = new Map<number, [number, number][]>();
+    places.forEach((place) => {
+      if (
+        hasValidCoords(place.latitude, place.longitude) &&
+        place.latitude !== null &&
+        place.longitude !== null
+      ) {
+        const day = getPlaceDay(place);
+        const list = byDay.get(day) ?? [];
+        list.push([place.latitude, place.longitude]);
+        byDay.set(day, list);
+      }
+    });
 
-    if (latLngs.length > 1) {
-      // Soft underlay for clear legibility over street labels
+    const created: L.Polyline[] = [];
+    byDay.forEach((latLngs, day) => {
+      if (latLngs.length < 2) return;
+      const color = getDayColor(day);
       const glowLine = L.polyline(latLngs, {
-        color: "#4338ca",
+        color,
         weight: 8,
-        opacity: 0.14,
+        opacity: 0.16,
         lineJoin: "round",
         lineCap: "round",
       }).addTo(map);
-
-      // Core dashed route line
       const coreLine = L.polyline(latLngs, {
-        color: "#4338ca",
+        color,
         weight: 3,
-        opacity: 0.85,
+        opacity: 0.88,
         lineJoin: "round",
         lineCap: "round",
         dashArray: "7, 7",
       }).addTo(map);
+      created.push(glowLine, coreLine);
+    });
 
-      routePolylinesRef.current = [glowLine, coreLine];
-    }
+    routePolylinesRef.current = created;
 
     return () => {
       routePolylinesRef.current.forEach((line) => line.remove());
@@ -472,22 +532,116 @@ export default function MapContainer({
   return (
     <div className="w-full h-full relative overflow-hidden bg-[var(--bg)]">
       {/* Subtle cartographic coordinate grid overlay */}
-      {showGridLines && (
+      {showGridLines && !MAP_STYLE_BY_ID[mapStyle]?.isDark && (
         <div
           className="absolute inset-0 z-10 pointer-events-none map-grid-overlay"
           aria-hidden="true"
         />
       )}
 
-      {/* Active map center badge */}
-      {centerLocation && (
-        <div className="absolute top-3.5 left-3.5 z-40 max-w-[calc(100%-225px)] sm:max-w-[280px] bg-[var(--surface-blur)] backdrop-blur-md px-3 py-1.5 rounded-xl border border-[var(--border)] shadow-[var(--shadow-md)] text-xs text-[var(--text)] select-none flex items-center gap-1.5">
-          <span className="text-[var(--text-muted)] shrink-0">Center</span>
-          <span className="font-semibold truncate" title={centerLocation.name}>
-            {centerLocation.name}
-          </span>
+      {/* Top-left badge & map action controls */}
+      <div className="absolute top-3.5 left-3.5 z-40 flex flex-col items-start gap-2 max-w-[calc(100%-225px)] sm:max-w-[290px]">
+        {centerLocation && (
+          <div className="bg-[var(--surface-blur)] backdrop-blur-md px-3 py-1.5 rounded-xl border border-[var(--border)] shadow-[var(--shadow-md)] text-xs text-[var(--text)] select-none flex items-center gap-1.5 max-w-full">
+            <span className="text-[var(--text-muted)] shrink-0">Center</span>
+            <span className="font-semibold truncate" title={centerLocation.name}>
+              {centerLocation.name}
+            </span>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-1.5 select-none">
+          {/* Map Style Switcher */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setIsStyleMenuOpen((prev) => !prev)}
+              aria-expanded={isStyleMenuOpen}
+              aria-label="Switch map style"
+              title="Switch map style"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--surface-blur)] backdrop-blur-md border border-[var(--border)] hover:border-[var(--border-strong)] shadow-[var(--shadow-sm)] text-xs font-medium text-[var(--text)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Layers className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+              <span>{MAP_STYLE_BY_ID[mapStyle]?.label || "Light"}</span>
+            </button>
+
+            {isStyleMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Map styles"
+                className="mt-1.5 absolute left-0 min-w-[120px] rounded-xl bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-lg)] p-1 z-50"
+              >
+                {MAP_STYLES.map((style) => {
+                  const selected = style.id === mapStyle;
+                  return (
+                    <button
+                      key={style.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      onClick={() => {
+                        onMapStyleChange(style.id);
+                        setIsStyleMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                        selected
+                          ? "bg-[var(--surface2)] text-[var(--accent)] font-semibold"
+                          : "text-[var(--text)] hover:bg-[var(--bg)] font-medium"
+                      }`}
+                    >
+                      <span>{style.label}</span>
+                      {selected && (
+                        <span
+                          className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Drop Pin Mode Toggle */}
+          <button
+            type="button"
+            onClick={onTogglePinMode}
+            aria-pressed={isPinMode}
+            title={
+              isPinMode
+                ? "Cancel map pin placement"
+                : "Click anywhere on the map to add a custom stop"
+            }
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border shadow-[var(--shadow-sm)] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap backdrop-blur-md ${
+              isPinMode
+                ? "bg-[var(--accent)] border-[var(--accent)] text-white"
+                : "bg-[var(--surface-blur)] border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--text)]"
+            }`}
+          >
+            {isPinMode ? (
+              <>
+                <X className="w-3.5 h-3.5 shrink-0" />
+                <span>Cancel pin</span>
+              </>
+            ) : (
+              <>
+                <MapPin className="w-3.5 h-3.5 text-[var(--accent2)] shrink-0" />
+                <span>Drop pin</span>
+              </>
+            )}
+          </button>
         </div>
-      )}
+
+        {isPinMode && (
+          <div
+            role="status"
+            className="px-2.5 py-1 rounded-lg bg-[var(--surface-blur)] backdrop-blur-md border border-[var(--accent)]/40 text-[11px] font-medium text-[var(--accent)] shadow-[var(--shadow-sm)]"
+          >
+            Click anywhere on the map to add a spot
+          </div>
+        )}
+      </div>
 
       {/* Live weather overlay */}
       {(() => {

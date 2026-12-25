@@ -31,14 +31,28 @@ import {
   Share2,
   Copy,
   X,
+  Undo2,
+  Redo2,
+  Sparkles,
+  Printer,
+  Footprints,
+  Car,
+  Clock,
 } from "lucide-react";
-import { Message, Place } from "../../types";
+import { Message, Place, TravelMode } from "../../types";
 import ItineraryAnalytics from "./ItineraryAnalytics";
 import BudgetCalculator from "./BudgetCalculator";
 import {
   buildGoogleMapsDirectionsUrl,
+  buildGoogleMapsMultiStopDirectionsUrl,
+  computeLegDistancesKm,
+  computeTotalDistanceKm,
+  estimateTravelMinutes,
   formatDistance,
+  formatDuration,
+  getPlaceDay,
 } from "../../utils/route";
+import { getDayColor } from "../../constants/mapStyles";
 
 interface StarterPrompt {
   text: string;
@@ -102,6 +116,19 @@ interface AssistantPanelProps {
   listeningTarget: "map" | "chat" | null;
   inputMessage: string;
   setInputMessage: (val: string) => void;
+  travelMode: TravelMode;
+  onTravelModeChange: (mode: TravelMode) => void;
+  activeDayFilter: number | null;
+  setActiveDayFilter: (day: number | null) => void;
+  availableDays: number[];
+  onAddDay: () => void;
+  onChangePlaceDay: (placeId: string, day: number) => void;
+  onOptimizeRoute: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  onOpenPrintPreview: () => void;
 }
 
 export default function AssistantPanel({
@@ -143,6 +170,19 @@ export default function AssistantPanel({
   listeningTarget,
   inputMessage,
   setInputMessage,
+  travelMode,
+  onTravelModeChange,
+  activeDayFilter,
+  setActiveDayFilter,
+  availableDays,
+  onAddDay,
+  onChangePlaceDay,
+  onOptimizeRoute,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  onOpenPrintPreview,
 }: AssistantPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [draggedPlaceId, setDraggedPlaceId] = useState<string | null>(null);
@@ -160,6 +200,38 @@ export default function AssistantPanel({
 
   const formatCategory = (cat: string) =>
     categoryLabels[cat] || cat.replace(/-/g, " ");
+
+  const multiStopRouteUrl = buildGoogleMapsMultiStopDirectionsUrl(
+    filteredPlaces,
+    travelMode,
+  );
+  const totalEstimatedMinutes =
+    totalDistanceKm !== null
+      ? estimateTravelMinutes(totalDistanceKm, travelMode)
+      : null;
+
+  // Group visible stops by trip day in ascending day order
+  const plannerDayGroups = (() => {
+    const map = new Map<number, Place[]>();
+    filteredPlaces.forEach((p) => {
+      const day = getPlaceDay(p);
+      const list = map.get(day) ?? [];
+      list.push(p);
+      map.set(day, list);
+    });
+    return Array.from(map.entries()).sort((a, b) => a[0] - b[0]);
+  })();
+
+  const daySelectOptions = Array.from(
+    new Set([
+      ...availableDays,
+      Math.min(30, Math.max(...availableDays, 1) + 1),
+    ]),
+  ).sort((a, b) => a - b);
+
+  // Build global visible index lookup so move up/down disable state stays exact
+  const visibleIndexById = new Map<string, number>();
+  filteredPlaces.forEach((p, i) => visibleIndexById.set(p.id, i));
 
   return (
     <section
@@ -472,11 +544,11 @@ export default function AssistantPanel({
                 aria-label="Import itinerary JSON file"
               />
 
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center justify-center gap-1.5 px-2.5 py-2 border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface2)] text-[var(--text)] rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  className="flex items-center justify-center gap-1 px-2 py-2 border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface2)] text-[var(--text)] rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
                   title="Import itinerary from JSON"
                 >
                   <Upload className="w-3.5 h-3.5 shrink-0 text-[var(--text-muted)]" />
@@ -486,7 +558,7 @@ export default function AssistantPanel({
                   type="button"
                   onClick={handleExportItinerary}
                   disabled={totalPlacesCount === 0}
-                  className="flex items-center justify-center gap-1.5 px-2.5 py-2 border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface2)] disabled:opacity-40 text-[var(--text)] rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  className="flex items-center justify-center gap-1 px-2 py-2 border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface2)] disabled:opacity-40 text-[var(--text)] rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
                   title="Export all places to JSON"
                 >
                   <Download className="w-3.5 h-3.5 shrink-0 text-[var(--text-muted)]" />
@@ -494,12 +566,132 @@ export default function AssistantPanel({
                 </button>
                 <button
                   type="button"
+                  onClick={onOpenPrintPreview}
+                  disabled={totalPlacesCount === 0}
+                  className="flex items-center justify-center gap-1 px-2 py-2 border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface2)] disabled:opacity-40 text-[var(--text)] rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  title="Open printable trip summary or save as PDF"
+                >
+                  <Printer className="w-3.5 h-3.5 shrink-0 text-[var(--text-muted)]" />
+                  <span>Print</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleCreateFromScratch}
-                  className="flex items-center justify-center gap-1.5 px-2.5 py-2 border border-[var(--border)] bg-[var(--surface)] hover:bg-rose-50 hover:border-rose-200 text-[var(--text-muted)] hover:text-[var(--danger)] rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  className="flex items-center justify-center gap-1 px-2 py-2 border border-[var(--border)] bg-[var(--surface)] hover:bg-rose-50 hover:border-rose-200 text-[var(--text-muted)] hover:text-[var(--danger)] rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
                   title="Start fresh list"
                 >
                   <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                   <span>Reset</span>
+                </button>
+              </div>
+
+              {/* Undo/Redo, Optimize, and Multi-stop Google Maps Route */}
+              <div className="flex items-center gap-1.5">
+                <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--surface)] overflow-hidden shrink-0">
+                  <button
+                    type="button"
+                    onClick={onUndo}
+                    disabled={!canUndo}
+                    aria-label="Undo last change"
+                    title="Undo (Ctrl/Cmd+Z)"
+                    className="p-2 text-[var(--text-muted)] hover:bg-[var(--surface2)] hover:text-[var(--text)] disabled:opacity-30 transition-colors cursor-pointer border-r border-[var(--border)]"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onRedo}
+                    disabled={!canRedo}
+                    aria-label="Redo last change"
+                    title="Redo (Ctrl/Cmd+Shift+Z)"
+                    className="p-2 text-[var(--text-muted)] hover:bg-[var(--surface2)] hover:text-[var(--text)] disabled:opacity-30 transition-colors cursor-pointer"
+                  >
+                    <Redo2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onOptimizeRoute}
+                  disabled={filteredPlaces.length < 3}
+                  title="Reorder stops for the shortest route"
+                  className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 border border-[var(--border)] bg-[var(--surface)] hover:bg-indigo-50 hover:border-indigo-200 hover:text-[var(--accent2)] disabled:opacity-40 text-[var(--text)] rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0 text-[var(--accent2)]" />
+                  <span>Optimize</span>
+                </button>
+
+                {multiStopRouteUrl ? (
+                  <a
+                    href={multiStopRouteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Open full ${travelMode} route in Google Maps`}
+                    className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 border border-[var(--border)] bg-[var(--surface)] hover:bg-teal-50 hover:border-teal-200 text-[var(--accent)] rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    <span>Full route</span>
+                  </a>
+                ) : (
+                  <span className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 border border-[var(--border)] bg-[var(--surface)] opacity-40 text-[var(--text-muted)] rounded-lg text-[11px] font-medium whitespace-nowrap">
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    <span>Full route</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Day Filter Strip */}
+              <div
+                className="flex items-center gap-1 overflow-x-auto pb-0.5 panel-scroll"
+                role="tablist"
+                aria-label="Filter by trip day"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeDayFilter === null}
+                  onClick={() => setActiveDayFilter(null)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    activeDayFilter === null
+                      ? "bg-[var(--text)] text-white border-[var(--text)] font-semibold"
+                      : "bg-[var(--surface)] text-[var(--text-muted)] border-[var(--border)] hover:text-[var(--text)] font-medium"
+                  }`}
+                >
+                  All
+                </button>
+                {availableDays.map((day) => {
+                  const selected = activeDayFilter === day;
+                  const color = getDayColor(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setActiveDayFilter(day)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                        selected
+                          ? "bg-[var(--surface)] text-[var(--text)] border-[var(--text)] font-semibold shadow-[var(--shadow-sm)]"
+                          : "bg-[var(--surface)] text-[var(--text-muted)] border-[var(--border)] hover:text-[var(--text)] font-medium"
+                      }`}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: color }}
+                        aria-hidden="true"
+                      />
+                      <span>Day {day}</span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={onAddDay}
+                  title="Add a new trip day"
+                  className="px-2 py-1 rounded-lg text-[11px] border border-dashed border-[var(--border-strong)] bg-[var(--surface)] hover:bg-[var(--surface2)] text-[var(--text-muted)] hover:text-[var(--text)] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Day</span>
                 </button>
               </div>
 
@@ -556,231 +748,345 @@ export default function AssistantPanel({
             <BudgetCalculator places={filteredPlaces} />
 
             {filteredPlaces.length > 0 ? (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] select-none">
-                  <span>Drag or use arrows to reorder</span>
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] select-none">
+                  <div
+                    className="inline-flex rounded-lg bg-[var(--surface2)] p-0.5"
+                    role="group"
+                    aria-label="Travel mode for time estimates"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onTravelModeChange("walking")}
+                      aria-pressed={travelMode === "walking"}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] transition-colors cursor-pointer ${
+                        travelMode === "walking"
+                          ? "bg-[var(--surface)] text-[var(--text)] font-semibold shadow-xs"
+                          : "text-[var(--text-muted)] hover:text-[var(--text)] font-medium"
+                      }`}
+                    >
+                      <Footprints className="w-3 h-3" />
+                      <span>Walk</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onTravelModeChange("driving")}
+                      aria-pressed={travelMode === "driving"}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] transition-colors cursor-pointer ${
+                        travelMode === "driving"
+                          ? "bg-[var(--surface)] text-[var(--text)] font-semibold shadow-xs"
+                          : "text-[var(--text-muted)] hover:text-[var(--text)] font-medium"
+                      }`}
+                    >
+                      <Car className="w-3 h-3" />
+                      <span>Drive</span>
+                    </button>
+                  </div>
+
                   {totalDistanceKm !== null && (
                     <span className="text-[var(--accent)] font-mono tabular-nums font-semibold inline-flex items-center gap-1">
                       <Route className="w-3 h-3" />
-                      {formatDistance(totalDistanceKm)}
+                      <span>
+                        {formatDistance(totalDistanceKm)}
+                        {totalEstimatedMinutes !== null
+                          ? ` · ~${formatDuration(totalEstimatedMinutes)}`
+                          : ""}
+                      </span>
                     </span>
                   )}
                 </div>
 
-                <div>
-                  {filteredPlaces.map((place, index) => {
-                    const isActive = place.id === activePlaceId;
-                    const isHovered = place.id === hoveredPlaceId;
-                    const isFirst = index === 0;
-                    const isLast = index === filteredPlaces.length - 1;
-                    const isDragging = draggedPlaceId === place.id;
-                    const isDragTarget =
-                      dragOverPlaceId === place.id &&
-                      draggedPlaceId !== null &&
-                      draggedPlaceId !== place.id;
-                    const legDistanceKm = legDistancesKm[index] ?? null;
+                {plannerDayGroups.map(([day, dayStops]) => {
+                  const dayColor = getDayColor(day);
+                  const dayLegs = computeLegDistancesKm(dayStops);
+                  const dayTotalKm = computeTotalDistanceKm(dayStops);
+                  const dayTotalMins =
+                    dayTotalKm !== null
+                      ? estimateTravelMinutes(dayTotalKm, travelMode)
+                      : null;
 
-                    return (
-                      <React.Fragment key={place.id}>
-                        {index > 0 && (
-                          <div className="flex items-center gap-2 pl-6 py-1 select-none">
-                            <span
-                              className="h-4 border-l border-dashed border-[var(--border-strong)]"
-                              aria-hidden="true"
-                            />
-                            {legDistanceKm !== null && (
-                              <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
-                                ~{formatDistance(legDistanceKm)}
-                              </span>
-                            )}
-                          </div>
+                  return (
+                    <section key={day} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 pb-1.5 select-none">
+                        <h3 className="text-xs font-display font-bold text-[var(--text)] flex items-center gap-1.5">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: dayColor }}
+                            aria-hidden="true"
+                          />
+                          <span>Day {day}</span>
+                          <span className="font-mono font-normal tabular-nums text-[11px] text-[var(--text-muted)]">
+                            ({dayStops.length})
+                          </span>
+                        </h3>
+                        {dayTotalKm !== null && (
+                          <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                            {formatDistance(dayTotalKm)}
+                            {dayTotalMins !== null
+                              ? ` · ~${formatDuration(dayTotalMins)}`
+                              : ""}
+                          </span>
                         )}
+                      </div>
 
-                        <article
-                          draggable
-                          onDragStart={(e) => {
-                            setDraggedPlaceId(place.id);
-                            e.dataTransfer.effectAllowed = "move";
-                            e.dataTransfer.setData("text/plain", place.id);
-                          }}
-                          onDragOver={(e) => {
-                            e.preventDefault();
-                            e.dataTransfer.dropEffect = "move";
-                            if (dragOverPlaceId !== place.id) {
-                              setDragOverPlaceId(place.id);
-                            }
-                          }}
-                          onDragLeave={() => {
-                            if (dragOverPlaceId === place.id) {
-                              setDragOverPlaceId(null);
-                            }
-                          }}
-                          onDrop={(e) => {
-                            e.preventDefault();
-                            const sourceId =
-                              draggedPlaceId ||
-                              e.dataTransfer.getData("text/plain");
-                            if (sourceId && sourceId !== place.id) {
-                              handleReorderPlace(sourceId, place.id);
-                            }
-                            setDraggedPlaceId(null);
-                            setDragOverPlaceId(null);
-                          }}
-                          onDragEnd={() => {
-                            setDraggedPlaceId(null);
-                            setDragOverPlaceId(null);
-                          }}
-                          onClick={() => handleCardClick(place)}
-                          onMouseEnter={() => setHoveredPlaceId(place.id)}
-                          onMouseLeave={() => setHoveredPlaceId(null)}
-                          className={`group relative p-3.5 border rounded-xl cursor-pointer transition-colors text-left bg-[var(--surface)] ${
-                            isDragging
-                              ? "opacity-50 border-[var(--accent2)]"
-                              : isDragTarget
-                                ? "border-[var(--accent2)] ring-2 ring-indigo-200 bg-indigo-50/40"
-                                : isActive
-                                  ? "border-[var(--accent2)] ring-1 ring-[var(--accent2)]/20"
-                                  : isHovered
-                                    ? "border-[var(--border-strong)]"
-                                    : "border-[var(--border)] hover:border-[var(--border-strong)]"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-start gap-2 min-w-0">
-                              <span
-                                className="pt-0.5 text-slate-400 group-hover:text-[var(--text)] cursor-grab active:cursor-grabbing shrink-0"
-                                title="Drag to reorder"
-                                aria-hidden="true"
+                      <div>
+                        {dayStops.map((place, dayIndex) => {
+                          const globalIndex =
+                            visibleIndexById.get(place.id) ?? dayIndex;
+                          const isActive = place.id === activePlaceId;
+                          const isHovered = place.id === hoveredPlaceId;
+                          const isFirst = globalIndex === 0;
+                          const isLast =
+                            globalIndex === filteredPlaces.length - 1;
+                          const isDragging = draggedPlaceId === place.id;
+                          const isDragTarget =
+                            dragOverPlaceId === place.id &&
+                            draggedPlaceId !== null &&
+                            draggedPlaceId !== place.id;
+                          const legKm =
+                            dayLegs[dayIndex] ??
+                            (dayIndex === 0 ? null : legDistancesKm[globalIndex] ?? null);
+                          const legMins =
+                            legKm !== null
+                              ? estimateTravelMinutes(legKm, travelMode)
+                              : null;
+
+                          return (
+                            <React.Fragment key={place.id}>
+                              {dayIndex > 0 && (
+                                <div className="flex items-center gap-2 pl-6 py-1 select-none">
+                                  <span
+                                    className="h-4 border-l border-dashed border-[var(--border-strong)]"
+                                    aria-hidden="true"
+                                  />
+                                  {legKm !== null && (
+                                    <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                                      ~{formatDistance(legKm)}
+                                      {legMins !== null
+                                        ? ` · ${formatDuration(legMins)} ${travelMode === "walking" ? "walk" : "drive"}`
+                                        : ""}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+
+                              <article
+                                draggable
+                                onDragStart={(e) => {
+                                  setDraggedPlaceId(place.id);
+                                  e.dataTransfer.effectAllowed = "move";
+                                  e.dataTransfer.setData("text/plain", place.id);
+                                }}
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  e.dataTransfer.dropEffect = "move";
+                                  if (dragOverPlaceId !== place.id) {
+                                    setDragOverPlaceId(place.id);
+                                  }
+                                }}
+                                onDragLeave={() => {
+                                  if (dragOverPlaceId === place.id) {
+                                    setDragOverPlaceId(null);
+                                  }
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  const sourceId =
+                                    draggedPlaceId ||
+                                    e.dataTransfer.getData("text/plain");
+                                  if (sourceId && sourceId !== place.id) {
+                                    handleReorderPlace(sourceId, place.id);
+                                  }
+                                  setDraggedPlaceId(null);
+                                  setDragOverPlaceId(null);
+                                }}
+                                onDragEnd={() => {
+                                  setDraggedPlaceId(null);
+                                  setDragOverPlaceId(null);
+                                }}
+                                onClick={() => handleCardClick(place)}
+                                onMouseEnter={() => setHoveredPlaceId(place.id)}
+                                onMouseLeave={() => setHoveredPlaceId(null)}
+                                className={`group relative p-3.5 border rounded-xl cursor-pointer transition-colors text-left bg-[var(--surface)] ${
+                                  isDragging
+                                    ? "opacity-50 border-[var(--accent2)]"
+                                    : isDragTarget
+                                      ? "border-[var(--accent2)] ring-2 ring-indigo-200 bg-indigo-50/40"
+                                      : isActive
+                                        ? "border-[var(--accent2)] ring-1 ring-[var(--accent2)]/20"
+                                        : isHovered
+                                          ? "border-[var(--border-strong)]"
+                                          : "border-[var(--border)] hover:border-[var(--border-strong)]"
+                                }`}
                               >
-                                <GripVertical className="w-3.5 h-3.5" />
-                              </span>
-                              <span className="h-5 w-5 rounded-full bg-[var(--accent2)] text-white flex items-center justify-center text-[10px] font-mono tabular-nums font-semibold shrink-0 mt-0.5">
-                                {index + 1}
-                              </span>
-                              <div className="min-w-0">
-                                <h4 className="font-display font-bold text-[13px] text-[var(--text)] leading-snug truncate">
-                                  <span className="mr-1.5" aria-hidden="true">
-                                    {place.emoji || "📍"}
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="flex items-start gap-2 min-w-0">
+                                    <span
+                                      className="pt-0.5 text-slate-400 group-hover:text-[var(--text)] cursor-grab active:cursor-grabbing shrink-0"
+                                      title="Drag to reorder"
+                                      aria-hidden="true"
+                                    >
+                                      <GripVertical className="w-3.5 h-3.5" />
+                                    </span>
+                                    <span
+                                      className="h-5 w-5 rounded-full text-white flex items-center justify-center text-[10px] font-mono tabular-nums font-semibold shrink-0 mt-0.5"
+                                      style={{ backgroundColor: dayColor }}
+                                    >
+                                      {globalIndex + 1}
+                                    </span>
+                                    <div className="min-w-0">
+                                      <h4 className="font-display font-bold text-[13px] text-[var(--text)] leading-snug truncate">
+                                        <span className="mr-1.5" aria-hidden="true">
+                                          {place.emoji || "📍"}
+                                        </span>
+                                        {place.name}
+                                      </h4>
+                                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-muted)] mt-0.5">
+                                        <span className="capitalize">
+                                          {formatCategory(place.category)}
+                                        </span>
+                                        {place.timeSlot && (
+                                          <span className="inline-flex items-center gap-0.5 font-mono tabular-nums text-[var(--accent2)] font-medium">
+                                            <Clock className="w-2.5 h-2.5" />
+                                            {place.timeSlot}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div
+                                    className="flex items-center gap-0.5 shrink-0 select-none"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <select
+                                      aria-label={`Assign day for ${place.name}`}
+                                      value={day}
+                                      onChange={(e) =>
+                                        onChangePlaceDay(
+                                          place.id,
+                                          Number(e.target.value) || 1,
+                                        )
+                                      }
+                                      className="text-[10px] font-mono font-semibold bg-[var(--bg)] border border-[var(--border)] rounded px-1 py-0.5 text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer mr-0.5"
+                                      title="Move stop to another day"
+                                    >
+                                      {daySelectOptions.map((d) => (
+                                        <option key={d} value={d}>
+                                          D{d}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      onClick={(e) =>
+                                        handleMovePlace(place.id, "up", e)
+                                      }
+                                      disabled={isFirst}
+                                      className="p-1 rounded-md text-[var(--text-muted)] hover:bg-[var(--surface2)] hover:text-[var(--text)] disabled:opacity-25 cursor-pointer transition-colors"
+                                      title="Move stop up"
+                                      aria-label={`Move ${place.name} up`}
+                                    >
+                                      <ArrowUp className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) =>
+                                        handleMovePlace(place.id, "down", e)
+                                      }
+                                      disabled={isLast}
+                                      className="p-1 rounded-md text-[var(--text-muted)] hover:bg-[var(--surface2)] hover:text-[var(--text)] disabled:opacity-25 cursor-pointer transition-colors"
+                                      title="Move stop down"
+                                      aria-label={`Move ${place.name} down`}
+                                    >
+                                      <ArrowDown className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => openEditForm(place, e)}
+                                      className="p-1 rounded-md text-[var(--text-muted)] hover:bg-[var(--surface2)] hover:text-[var(--text)] cursor-pointer transition-colors"
+                                      title="Edit stop"
+                                      aria-label={`Edit ${place.name}`}
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => handleDeletePlace(place.id, e)}
+                                      className="p-1 rounded-md text-[var(--text-muted)] hover:bg-rose-50 hover:text-[var(--danger)] cursor-pointer transition-colors"
+                                      title="Delete stop"
+                                      aria-label={`Delete ${place.name}`}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {place.description && (
+                                  <p className="mt-2 text-xs text-[var(--text-muted)] leading-relaxed">
+                                    {place.description}
+                                  </p>
+                                )}
+
+                                {place.whyMatch && (
+                                  <p className="mt-2 text-[11px] text-[var(--accent2)] bg-indigo-50/70 px-2.5 py-1.5 rounded-lg leading-relaxed">
+                                    <span className="font-semibold">Why it fits:</span>{" "}
+                                    {place.whyMatch}
+                                  </p>
+                                )}
+
+                                {place.geocodingStatus === "loading" && (
+                                  <div className="mt-2 flex items-center gap-1.5 text-[11px] text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded-lg">
+                                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                    <span className="font-medium">Locating...</span>
+                                  </div>
+                                )}
+
+                                {place.geocodingStatus === "error" && (
+                                  <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-rose-800 bg-rose-50 px-2.5 py-1.5 rounded-lg">
+                                    <span className="flex items-center gap-1.5 min-w-0">
+                                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                      <span className="truncate font-medium">
+                                        Location unavailable
+                                      </span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => handleRetryGeocode(place.id, e)}
+                                      className="shrink-0 px-2 py-0.5 rounded-md bg-white border border-rose-200 text-rose-800 hover:bg-rose-600 hover:text-white hover:border-rose-600 font-medium transition-colors cursor-pointer"
+                                    >
+                                      Retry
+                                    </button>
+                                  </div>
+                                )}
+
+                                <div className="mt-2.5 pt-2 border-t border-[var(--border)] text-[11px] text-[var(--text-muted)] flex items-center justify-between gap-2 select-none">
+                                  <span className="flex items-center gap-1 min-w-0">
+                                    <MapPin className="w-3 h-3 shrink-0" />
+                                    <span className="truncate" title={place.address}>
+                                      {place.address}
+                                    </span>
                                   </span>
-                                  {place.name}
-                                </h4>
-                                <span className="block text-[11px] text-[var(--text-muted)] capitalize mt-0.5">
-                                  {formatCategory(place.category)}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div
-                              className="flex items-center gap-0.5 shrink-0 select-none"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                type="button"
-                                onClick={(e) =>
-                                  handleMovePlace(place.id, "up", e)
-                                }
-                                disabled={isFirst}
-                                className="p-1 rounded-md text-[var(--text-muted)] hover:bg-[var(--surface2)] hover:text-[var(--text)] disabled:opacity-25 cursor-pointer transition-colors"
-                                title="Move stop up"
-                                aria-label={`Move ${place.name} up`}
-                              >
-                                <ArrowUp className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) =>
-                                  handleMovePlace(place.id, "down", e)
-                                }
-                                disabled={isLast}
-                                className="p-1 rounded-md text-[var(--text-muted)] hover:bg-[var(--surface2)] hover:text-[var(--text)] disabled:opacity-25 cursor-pointer transition-colors"
-                                title="Move stop down"
-                                aria-label={`Move ${place.name} down`}
-                              >
-                                <ArrowDown className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => openEditForm(place, e)}
-                                className="p-1 rounded-md text-[var(--text-muted)] hover:bg-[var(--surface2)] hover:text-[var(--text)] cursor-pointer transition-colors"
-                                title="Edit stop"
-                                aria-label={`Edit ${place.name}`}
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => handleDeletePlace(place.id, e)}
-                                className="p-1 rounded-md text-[var(--text-muted)] hover:bg-rose-50 hover:text-[var(--danger)] cursor-pointer transition-colors"
-                                title="Delete stop"
-                                aria-label={`Delete ${place.name}`}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-
-                          {place.description && (
-                            <p className="mt-2 text-xs text-[var(--text-muted)] leading-relaxed">
-                              {place.description}
-                            </p>
-                          )}
-
-                          {place.whyMatch && (
-                            <p className="mt-2 text-[11px] text-[var(--accent2)] bg-indigo-50/70 px-2.5 py-1.5 rounded-lg leading-relaxed">
-                              <span className="font-semibold">Why it fits:</span>{" "}
-                              {place.whyMatch}
-                            </p>
-                          )}
-
-                          {place.geocodingStatus === "loading" && (
-                            <div className="mt-2 flex items-center gap-1.5 text-[11px] text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded-lg">
-                              <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                              <span className="font-medium">Locating...</span>
-                            </div>
-                          )}
-
-                          {place.geocodingStatus === "error" && (
-                            <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-rose-800 bg-rose-50 px-2.5 py-1.5 rounded-lg">
-                              <span className="flex items-center gap-1.5 min-w-0">
-                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                                <span className="truncate font-medium">
-                                  Location unavailable
-                                </span>
-                              </span>
-                              <button
-                                type="button"
-                                onClick={(e) => handleRetryGeocode(place.id, e)}
-                                className="shrink-0 px-2 py-0.5 rounded-md bg-white border border-rose-200 text-rose-800 hover:bg-rose-600 hover:text-white hover:border-rose-600 font-medium transition-colors cursor-pointer"
-                              >
-                                Retry
-                              </button>
-                            </div>
-                          )}
-
-                          <div className="mt-2.5 pt-2 border-t border-[var(--border)] text-[11px] text-[var(--text-muted)] flex items-center justify-between gap-2 select-none">
-                            <span className="flex items-center gap-1 min-w-0">
-                              <MapPin className="w-3 h-3 shrink-0" />
-                              <span className="truncate" title={place.address}>
-                                {place.address}
-                              </span>
-                            </span>
-                            <a
-                              href={buildGoogleMapsDirectionsUrl(place)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="shrink-0 inline-flex items-center gap-1 text-[var(--accent)] hover:text-[var(--accent-hover)] font-medium hover:underline whitespace-nowrap"
-                              title="Open directions in Google Maps"
-                            >
-                              <span>Directions</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          </div>
-                        </article>
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
+                                  <a
+                                    href={buildGoogleMapsDirectionsUrl(place)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="shrink-0 inline-flex items-center gap-1 text-[var(--accent)] hover:text-[var(--accent-hover)] font-medium hover:underline whitespace-nowrap"
+                                    title="Open directions in Google Maps"
+                                  >
+                                    <span>Directions</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                </div>
+                              </article>
+                            </React.Fragment>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  );
+                })}
               </div>
             ) : (
               <div className="border border-dashed border-[var(--border-strong)] bg-[var(--surface)] px-5 py-8 rounded-2xl text-center space-y-4">

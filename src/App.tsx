@@ -4,12 +4,21 @@
  */
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { Place, Message, MapLocation, SavedRoute } from "./types";
+import {
+  MapLocation,
+  MapStyleId,
+  Message,
+  Place,
+  SavedRoute,
+  TravelMode,
+} from "./types";
 import { geocodeAddress } from "./utils/geocoder";
 import {
   computeLegDistancesKm,
   computeTotalDistanceKm,
+  getPlaceDay,
   hasValidCoordinates as hasValidCoords,
+  optimizePlacesByDay,
 } from "./utils/route";
 import {
   STORAGE_KEYS,
@@ -38,6 +47,7 @@ import ControlPanel from "./components/layout/ControlPanel";
 import MapPanel from "./components/map/MapPanel";
 import AssistantPanel from "./components/assistant/AssistantPanel";
 import PlaceForm from "./components/assistant/PlaceForm";
+import PrintPreviewModal from "./components/assistant/PrintPreviewModal";
 import MobileNav from "./components/layout/MobileNav";
 import OfflineNotice from "./components/layout/OfflineNotice";
 import { useOnlineStatus } from "./hooks/useOnlineStatus";
@@ -82,6 +92,33 @@ export default function App() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingPlace, setEditingPlace] = useState<Place | null>(null);
   const [hoveredPlaceId, setHoveredPlaceId] = useState<string | null>(null);
+  const [isPrintPreviewOpen, setIsPrintPreviewOpen] = useState(false);
+
+  // Map styles, drop-pin mode, travel mode, and multi-day filter state
+  const [mapStyle, setMapStyle] = useState<MapStyleId>(() => {
+    const saved = localStorage.getItem(STORAGE_KEYS.mapStyle);
+    return saved === "light" ||
+      saved === "street" ||
+      saved === "terrain" ||
+      saved === "dark"
+      ? saved
+      : "light";
+  });
+  const [travelMode, setTravelMode] = useState<TravelMode>(() => {
+    const saved = localStorage.getItem(STORAGE_KEYS.travelMode);
+    return saved === "driving" ? "driving" : "walking";
+  });
+  const [isPinMode, setIsPinMode] = useState(false);
+  const [pinnedCoords, setPinnedCoords] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+  const [activeDayFilter, setActiveDayFilter] = useState<number | null>(null);
+  const [extraDays, setExtraDays] = useState(1);
+
+  // Undo / redo history stack for stop edits and reordering
+  const [historyPast, setHistoryPast] = useState<Place[][]>([]);
+  const [historyFuture, setHistoryFuture] = useState<Place[][]>([]);
 
   // Map settings toggles
   const [showRouteLines, setShowRouteLines] = useState(true);
@@ -104,6 +141,8 @@ export default function App() {
     category: "cafe",
     emoji: "📍",
     whyMatch: "",
+    day: 1,
+    timeSlot: "",
   });
 
   const chatBottomRef = useRef<HTMLDivElement>(null);
@@ -254,6 +293,78 @@ export default function App() {
     }
   }, [messages, places, currentLocation]);
 
+  // Persist map style and travel mode preferences
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.mapStyle, mapStyle);
+  }, [mapStyle]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.travelMode, travelMode);
+  }, [travelMode]);
+
+  // Helper to commit a places change while capturing an undo snapshot
+  const MAX_HISTORY_STEPS = 30;
+  const commitPlaces = (updater: (current: Place[]) => Place[]) => {
+    setPlaces((current) => {
+      const next = updater(current);
+      if (next === current) return current;
+      setHistoryPast((prev) => [...prev.slice(-(MAX_HISTORY_STEPS - 1)), current]);
+      setHistoryFuture([]);
+      return next;
+    });
+  };
+
+  const handleUndo = () => {
+    setHistoryPast((prevPast) => {
+      if (prevPast.length === 0) return prevPast;
+      const previous = prevPast[prevPast.length - 1];
+      setHistoryFuture((prevFuture) => [placesRef.current, ...prevFuture]);
+      setPlaces(previous);
+      return prevPast.slice(0, -1);
+    });
+  };
+
+  const handleRedo = () => {
+    setHistoryFuture((prevFuture) => {
+      if (prevFuture.length === 0) return prevFuture;
+      const [next, ...rest] = prevFuture;
+      setHistoryPast((prevPast) => [
+        ...prevPast.slice(-(MAX_HISTORY_STEPS - 1)),
+        placesRef.current,
+      ]);
+      setPlaces(next);
+      return rest;
+    });
+  };
+
+  // Global keyboard shortcuts for Undo (Ctrl/Cmd+Z) and Redo (Ctrl/Cmd+Shift+Z / Ctrl+Y)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "select" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      } else if ((key === "z" && e.shiftKey) || (key === "y" && !e.metaKey)) {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   // Scroll to bottom of chat
   useEffect(() => {
     if (activeTab === "ai") {
@@ -386,6 +497,10 @@ export default function App() {
     setPlaces([]);
     setCurrentLocation(null);
     setActivePlaceId(null);
+    setActiveDayFilter(null);
+    setExtraDays(1);
+    setHistoryPast([]);
+    setHistoryFuture([]);
     setMessages([
       {
         id: "welcome-reset",
@@ -403,6 +518,7 @@ export default function App() {
   // Open Form to Add a Spot from Scratch
   const openAddForm = () => {
     setEditingPlace(null);
+    setPinnedCoords(null);
     setFormData({
       name: "",
       description: "",
@@ -410,6 +526,26 @@ export default function App() {
       category: "cafe",
       emoji: CATEGORY_EMOJIS["cafe"] || "☕",
       whyMatch: "Custom hand-made itinerary spot",
+      day: activeDayFilter ?? 1,
+      timeSlot: "",
+    });
+    setIsFormOpen(true);
+  };
+
+  // Drop pin anywhere on map -> open Add form prefilled with exact coordinates
+  const handleMapPinClick = (lat: number, lng: number) => {
+    setIsPinMode(false);
+    setEditingPlace(null);
+    setPinnedCoords({ lat, lng });
+    setFormData({
+      name: "",
+      description: "",
+      address: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+      category: "custom",
+      emoji: CATEGORY_EMOJIS["custom"] || "📍",
+      whyMatch: "Pinned directly on map",
+      day: activeDayFilter ?? 1,
+      timeSlot: "",
     });
     setIsFormOpen(true);
   };
@@ -418,6 +554,7 @@ export default function App() {
   const openEditForm = (place: Place, e?: React.MouseEvent) => {
     e?.stopPropagation();
     setEditingPlace(place);
+    setPinnedCoords(null);
     setFormData({
       name: place.name,
       description: place.description,
@@ -425,6 +562,8 @@ export default function App() {
       category: place.category,
       emoji: place.emoji,
       whyMatch: place.whyMatch || "",
+      day: getPlaceDay(place),
+      timeSlot: place.timeSlot || "",
     });
     setIsFormOpen(true);
   };
@@ -527,6 +666,7 @@ export default function App() {
 
     const isEdit = editingPlace !== null;
     const targetId = isEdit ? editingPlace.id : `custom-${Date.now()}`;
+    const hasPinnedCoords = !isEdit && pinnedCoords !== null;
     const addressChanged =
       !isEdit || editingPlace.address.trim() !== trimmedAddress;
     const existingHasCoords =
@@ -534,7 +674,14 @@ export default function App() {
       editingPlace.latitude !== null &&
       editingPlace.longitude !== null &&
       hasValidCoords(editingPlace.latitude, editingPlace.longitude);
-    const shouldGeocode = addressChanged || !existingHasCoords;
+    const shouldGeocode =
+      !hasPinnedCoords && (addressChanged || !existingHasCoords);
+
+    const normalizedTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(
+      formData.timeSlot.trim(),
+    )
+      ? formData.timeSlot.trim()
+      : undefined;
 
     const newPlace: Place = {
       id: targetId,
@@ -543,19 +690,37 @@ export default function App() {
       whyMatch: formData.whyMatch.trim(),
       emoji: formData.emoji.trim() || "📍",
       address: trimmedAddress,
-      latitude: shouldGeocode ? null : editingPlace.latitude,
-      longitude: shouldGeocode ? null : editingPlace.longitude,
-      geocodingStatus: shouldGeocode ? "loading" : editingPlace.geocodingStatus,
+      latitude: hasPinnedCoords
+        ? pinnedCoords.lat
+        : shouldGeocode || !editingPlace
+          ? null
+          : editingPlace.latitude,
+      longitude: hasPinnedCoords
+        ? pinnedCoords.lng
+        : shouldGeocode || !editingPlace
+          ? null
+          : editingPlace.longitude,
+      geocodingStatus: hasPinnedCoords
+        ? "success"
+        : shouldGeocode || !editingPlace
+          ? "loading"
+          : editingPlace.geocodingStatus,
       category: formData.category,
+      day: Math.min(30, Math.max(1, Math.floor(formData.day || 1))),
+      ...(normalizedTime ? { timeSlot: normalizedTime } : {}),
     };
 
-    setPlaces((currentList) =>
+    commitPlaces((currentList) =>
       isEdit
         ? currentList.map((p) => (p.id === targetId ? newPlace : p))
         : [...currentList, newPlace],
     );
+    setPinnedCoords(null);
     setIsFormOpen(false);
     setActiveTab("planner");
+    if (hasPinnedCoords) {
+      setActivePlaceId(targetId);
+    }
 
     if (shouldGeocode) {
       await geocodePlaceById(targetId, trimmedAddress, !isEdit);
@@ -565,23 +730,25 @@ export default function App() {
   // Delete Place
   const handleDeletePlace = (id: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    setPlaces((currentList) => currentList.filter((p) => p.id !== id));
+    commitPlaces((currentList) => currentList.filter((p) => p.id !== id));
     if (activePlaceId === id) {
       setActivePlaceId(null);
     }
   };
 
-  // Swap Order of Places by ID so move up/down works correctly with category filters active
+  // Swap Order of Places by ID so move up/down works correctly with category/day filters active
   const handleMovePlace = (
     placeId: string,
     direction: "up" | "down",
     e?: React.MouseEvent,
   ) => {
     e?.stopPropagation();
-    setPlaces((currentList) => {
+    commitPlaces((currentList) => {
       const visibleIds = currentList
-        .filter((p) =>
-          selectedCategoriesRef.current.includes(p.category || "custom"),
+        .filter(
+          (p) =>
+            selectedCategoriesRef.current.includes(p.category || "custom") &&
+            (activeDayFilter === null || getPlaceDay(p) === activeDayFilter),
         )
         .map((p) => p.id);
       const visibleIndex = visibleIds.indexOf(placeId);
@@ -606,18 +773,52 @@ export default function App() {
     });
   };
 
-  // Drag-and-drop reorder by place ID (works accurately with category filters active)
+  // Drag-and-drop reorder by place ID (also moves dragged stop to target's day if dropped on a different day)
   const handleReorderPlace = (sourceId: string, targetId: string) => {
     if (sourceId === targetId) return;
-    setPlaces((currentList) => {
+    commitPlaces((currentList) => {
       const fromIndex = currentList.findIndex((p) => p.id === sourceId);
       const toIndex = currentList.findIndex((p) => p.id === targetId);
       if (fromIndex === -1 || toIndex === -1) return currentList;
 
+      const targetDay = getPlaceDay(currentList[toIndex]);
       const nextList = [...currentList];
       const [moved] = nextList.splice(fromIndex, 1);
-      nextList.splice(toIndex, 0, moved);
+      nextList.splice(toIndex, 0, { ...moved, day: targetDay });
       return nextList;
+    });
+  };
+
+  // Reassign a stop to a different trip day
+  const handleChangePlaceDay = (placeId: string, day: number) => {
+    const safeDay = Math.min(30, Math.max(1, Math.floor(day)));
+    setExtraDays((prev) => Math.max(prev, safeDay));
+    commitPlaces((currentList) =>
+      currentList.map((p) => (p.id === placeId ? { ...p, day: safeDay } : p)),
+    );
+  };
+
+  // Add a new empty day tab in the Planner
+  const handleAddDay = () => {
+    const nextDay = Math.min(
+      30,
+      Math.max(extraDays, ...places.map(getPlaceDay), 1) + 1,
+    );
+    setExtraDays(nextDay);
+    setActiveDayFilter(nextDay);
+  };
+
+  // Optimize stop order within the active day (or each day separately when viewing All)
+  const handleOptimizeRoute = () => {
+    commitPlaces((currentList) =>
+      optimizePlacesByDay(currentList, activeDayFilter),
+    );
+    setImportFeedback({
+      type: "success",
+      text:
+        activeDayFilter !== null
+          ? `Optimized Day ${activeDayFilter} stop order. Use Undo to revert.`
+          : "Optimized stop order by day. Use Undo to revert.",
     });
   };
 
@@ -626,6 +827,8 @@ export default function App() {
     setPlaces([]);
     setCurrentLocation(null);
     setActivePlaceId(null);
+    setActiveDayFilter(null);
+    setExtraDays(1);
     setImportFeedback(null);
     setMessages([
       {
@@ -817,6 +1020,8 @@ export default function App() {
           longitude,
           geocodingStatus,
           whyMatch,
+          day,
+          timeSlot,
         }) => ({
           id,
           name,
@@ -828,6 +1033,8 @@ export default function App() {
           longitude,
           geocodingStatus,
           whyMatch,
+          ...(day ? { day } : {}),
+          ...(timeSlot ? { timeSlot } : {}),
         }),
       ),
     };
@@ -1084,13 +1291,25 @@ export default function App() {
     }
   };
 
+  // Derive sorted trip days from stops + manually added days
+  const availableDays = useMemo(() => {
+    const daySet = new Set<number>();
+    for (let d = 1; d <= Math.max(1, extraDays); d += 1) {
+      daySet.add(d);
+    }
+    places.forEach((p) => daySet.add(getPlaceDay(p)));
+    return Array.from(daySet).sort((a, b) => a - b);
+  }, [places, extraDays]);
+
   // Memoize filtered places so map effects do not rerun unnecessarily every render
   const filteredPlaces = useMemo(
     () =>
-      places.filter((place) =>
-        selectedCategories.includes(place.category || "custom"),
+      places.filter(
+        (place) =>
+          selectedCategories.includes(place.category || "custom") &&
+          (activeDayFilter === null || getPlaceDay(place) === activeDayFilter),
       ),
-    [places, selectedCategories],
+    [places, selectedCategories, activeDayFilter],
   );
 
   const legDistancesKm = useMemo(
@@ -1120,122 +1339,160 @@ export default function App() {
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[var(--bg)] text-[var(--text)] font-sans relative pb-16 lg:pb-0">
-      <OfflineNotice
-        isOnline={isOnline}
-        isOfflineReady={isOfflineReady}
-        onDismissOfflineReady={dismissOfflineReady}
-        cachedTileCount={cachedTileCount}
-      />
-
-      <div className="flex flex-col lg:flex-row flex-1 min-h-0 overflow-hidden">
-        <ControlPanel
-          mobileActiveTab={mobileActiveTab}
-          resetSession={resetSession}
-          showRouteLines={showRouteLines}
-          setShowRouteLines={setShowRouteLines}
-          showGridLines={showGridLines}
-          setShowGridLines={setShowGridLines}
-          handleSelectAllFilters={handleSelectAllFilters}
-          handleClearFilters={handleClearFilters}
-          selectedCategories={selectedCategories}
-          toggleCategoryFilter={toggleCategoryFilter}
-          categoryChips={CATEGORY_CHIPS}
-          handleLoadStatePreset={handleLoadStatePreset}
-          newRouteName={newRouteName}
-          setNewRouteName={setNewRouteName}
-          places={places}
-          handleSaveCurrentRoute={handleSaveCurrentRoute}
-          customSavedRoutes={customSavedRoutes}
-          handleLoadSavedRoute={handleLoadSavedRoute}
-          handleDeleteSavedRoute={handleDeleteSavedRoute}
+    <>
+      <div
+        className={`flex flex-col h-screen w-screen overflow-hidden bg-[var(--bg)] text-[var(--text)] font-sans relative pb-16 lg:pb-0 ${
+          isPrintPreviewOpen ? "print-hide" : ""
+        }`}
+      >
+        <OfflineNotice
           isOnline={isOnline}
+          isOfflineReady={isOfflineReady}
+          onDismissOfflineReady={dismissOfflineReady}
           cachedTileCount={cachedTileCount}
-          hasServiceWorker={hasServiceWorker}
-          onRefreshCacheStats={() => void refreshCacheStats()}
-          onClearMapTileCache={() => void clearMapTileCache()}
         />
 
-        <MapPanel
-          mobileActiveTab={mobileActiveTab}
-          filteredPlaces={filteredPlaces}
-          activePlaceId={activePlaceId}
-          hoveredPlaceId={hoveredPlaceId}
-          handleCardClick={handleCardClick}
-          setHoveredPlaceId={setHoveredPlaceId}
-          currentLocation={currentLocation}
-          showRouteLines={showRouteLines}
-          showGridLines={showGridLines}
-          toggleListening={toggleListening}
-          isListening={isListening}
-          listeningTarget={listeningTarget}
-          mapSearchQuery={mapSearchQuery}
-          setMapSearchQuery={handleMapSearchQueryChange}
-          isSearchingMap={isSearchingMap}
-          mapSearchError={mapSearchError}
-          handleMapSearch={handleMapSearch}
-        />
+        <div className="flex flex-col lg:flex-row flex-1 min-h-0 overflow-hidden">
+          <ControlPanel
+            mobileActiveTab={mobileActiveTab}
+            resetSession={resetSession}
+            showRouteLines={showRouteLines}
+            setShowRouteLines={setShowRouteLines}
+            showGridLines={showGridLines}
+            setShowGridLines={setShowGridLines}
+            handleSelectAllFilters={handleSelectAllFilters}
+            handleClearFilters={handleClearFilters}
+            selectedCategories={selectedCategories}
+            toggleCategoryFilter={toggleCategoryFilter}
+            categoryChips={CATEGORY_CHIPS}
+            handleLoadStatePreset={handleLoadStatePreset}
+            newRouteName={newRouteName}
+            setNewRouteName={setNewRouteName}
+            places={places}
+            handleSaveCurrentRoute={handleSaveCurrentRoute}
+            customSavedRoutes={customSavedRoutes}
+            handleLoadSavedRoute={handleLoadSavedRoute}
+            handleDeleteSavedRoute={handleDeleteSavedRoute}
+            isOnline={isOnline}
+            cachedTileCount={cachedTileCount}
+            hasServiceWorker={hasServiceWorker}
+            onRefreshCacheStats={() => void refreshCacheStats()}
+            onClearMapTileCache={() => void clearMapTileCache()}
+          />
 
-        <AssistantPanel
+          <MapPanel
+            mobileActiveTab={mobileActiveTab}
+            filteredPlaces={filteredPlaces}
+            activePlaceId={activePlaceId}
+            hoveredPlaceId={hoveredPlaceId}
+            handleCardClick={handleCardClick}
+            setHoveredPlaceId={setHoveredPlaceId}
+            currentLocation={currentLocation}
+            showRouteLines={showRouteLines}
+            showGridLines={showGridLines}
+            toggleListening={toggleListening}
+            isListening={isListening}
+            listeningTarget={listeningTarget}
+            mapSearchQuery={mapSearchQuery}
+            setMapSearchQuery={handleMapSearchQueryChange}
+            isSearchingMap={isSearchingMap}
+            mapSearchError={mapSearchError}
+            handleMapSearch={handleMapSearch}
+            mapStyle={mapStyle}
+            onMapStyleChange={setMapStyle}
+            isPinMode={isPinMode}
+            onTogglePinMode={() => setIsPinMode((prev) => !prev)}
+            onMapPinClick={handleMapPinClick}
+          />
+
+          <AssistantPanel
+            mobileActiveTab={mobileActiveTab}
+            activeTab={activeTab}
+            setActiveTab={setActiveTab}
+            setIsFormOpen={setIsFormOpen}
+            filteredPlaces={filteredPlaces}
+            totalPlacesCount={places.length}
+            legDistancesKm={legDistancesKm}
+            totalDistanceKm={totalDistanceKm}
+            messages={messages}
+            isLoading={isLoading}
+            activePlaceId={activePlaceId}
+            hoveredPlaceId={hoveredPlaceId}
+            setHoveredPlaceId={setHoveredPlaceId}
+            handleCardClick={handleCardClick}
+            openEditForm={openEditForm}
+            handleDeletePlace={handleDeletePlace}
+            handleSendMessage={handleSendMessage}
+            starterPrompts={STARTER_PROMPTS}
+            categoryLabels={CATEGORY_LABELS}
+            openAddForm={openAddForm}
+            handleExportItinerary={handleExportItinerary}
+            handleImportItinerary={handleImportItinerary}
+            handleShareItinerary={handleShareItinerary}
+            shareUrl={shareUrl}
+            handleCopyShareUrl={handleCopyShareUrl}
+            handleDismissShareUrl={handleDismissShareUrl}
+            importFeedback={importFeedback}
+            handleCreateFromScratch={handleCreateFromScratch}
+            handleMovePlace={handleMovePlace}
+            handleReorderPlace={handleReorderPlace}
+            handleRetryGeocode={handleRetryGeocode}
+            chatBottomRef={chatBottomRef}
+            micError={micError}
+            toggleListening={toggleListening}
+            isListening={isListening}
+            listeningTarget={listeningTarget}
+            inputMessage={inputMessage}
+            setInputMessage={setInputMessage}
+            travelMode={travelMode}
+            onTravelModeChange={setTravelMode}
+            activeDayFilter={activeDayFilter}
+            setActiveDayFilter={setActiveDayFilter}
+            availableDays={availableDays}
+            onAddDay={handleAddDay}
+            onChangePlaceDay={handleChangePlaceDay}
+            onOptimizeRoute={handleOptimizeRoute}
+            canUndo={historyPast.length > 0}
+            canRedo={historyFuture.length > 0}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onOpenPrintPreview={() => setIsPrintPreviewOpen(true)}
+          />
+        </div>
+
+        {isFormOpen && (
+          <PlaceForm
+            editingPlace={editingPlace}
+            formData={formData}
+            setFormData={setFormData}
+            setIsFormOpen={(val) => {
+              setIsFormOpen(val);
+              if (!val) setPinnedCoords(null);
+            }}
+            handleSaveCustomPlace={handleSaveCustomPlace}
+            categoryEmojis={CATEGORY_EMOJIS}
+            availableDays={availableDays}
+            pinnedCoords={pinnedCoords}
+          />
+        )}
+
+        <MobileNav
           mobileActiveTab={mobileActiveTab}
-          activeTab={activeTab}
+          setMobileActiveTab={setMobileActiveTab}
           setActiveTab={setActiveTab}
-          setIsFormOpen={setIsFormOpen}
-          filteredPlaces={filteredPlaces}
-          totalPlacesCount={places.length}
-          legDistancesKm={legDistancesKm}
-          totalDistanceKm={totalDistanceKm}
-          messages={messages}
-          isLoading={isLoading}
-          activePlaceId={activePlaceId}
-          hoveredPlaceId={hoveredPlaceId}
-          setHoveredPlaceId={setHoveredPlaceId}
-          handleCardClick={handleCardClick}
-          openEditForm={openEditForm}
-          handleDeletePlace={handleDeletePlace}
-          handleSendMessage={handleSendMessage}
-          starterPrompts={STARTER_PROMPTS}
-          categoryLabels={CATEGORY_LABELS}
-          openAddForm={openAddForm}
-          handleExportItinerary={handleExportItinerary}
-          handleImportItinerary={handleImportItinerary}
-          handleShareItinerary={handleShareItinerary}
-          shareUrl={shareUrl}
-          handleCopyShareUrl={handleCopyShareUrl}
-          handleDismissShareUrl={handleDismissShareUrl}
-          importFeedback={importFeedback}
-          handleCreateFromScratch={handleCreateFromScratch}
-          handleMovePlace={handleMovePlace}
-          handleReorderPlace={handleReorderPlace}
-          handleRetryGeocode={handleRetryGeocode}
-          chatBottomRef={chatBottomRef}
-          micError={micError}
-          toggleListening={toggleListening}
-          isListening={isListening}
-          listeningTarget={listeningTarget}
-          inputMessage={inputMessage}
-          setInputMessage={setInputMessage}
+          selectedCategories={selectedCategories}
+          filteredPlacesCount={filteredPlaces.length}
         />
       </div>
 
-      {isFormOpen && (
-        <PlaceForm
-          editingPlace={editingPlace}
-          formData={formData}
-          setFormData={setFormData}
-          setIsFormOpen={setIsFormOpen}
-          handleSaveCustomPlace={handleSaveCustomPlace}
-          categoryEmojis={CATEGORY_EMOJIS}
+      {isPrintPreviewOpen && (
+        <PrintPreviewModal
+          places={filteredPlaces}
+          centerLocation={currentLocation}
+          travelMode={travelMode}
+          onClose={() => setIsPrintPreviewOpen(false)}
         />
       )}
-
-      <MobileNav
-        mobileActiveTab={mobileActiveTab}
-        setMobileActiveTab={setMobileActiveTab}
-        setActiveTab={setActiveTab}
-        selectedCategories={selectedCategories}
-        filteredPlacesCount={filteredPlaces.length}
-      />
-    </div>
+    </>
   );
 }

@@ -6,7 +6,7 @@
 import React from "react";
 import { Loader2, Mic, MicOff, Search, AlertCircle } from "lucide-react";
 import MapContainer from "./MapContainer";
-import { Place, MapLocation } from "../../types";
+import { Place, MapLocation, MapStyleId } from "../../types";
 
 interface MapPanelProps {
   mobileActiveTab: string;
@@ -26,6 +26,11 @@ interface MapPanelProps {
   isSearchingMap: boolean;
   mapSearchError: string | null;
   handleMapSearch: () => void;
+  mapStyle: MapStyleId;
+  onMapStyleChange: (style: MapStyleId) => void;
+  isPinMode: boolean;
+  onTogglePinMode: () => void;
+  onMapPinClick: (lat: number, lng: number) => void;
 }
 
 export default function MapPanel({
@@ -46,6 +51,11 @@ export default function MapPanel({
   isSearchingMap,
   mapSearchError,
   handleMapSearch,
+  mapStyle,
+  onMapStyleChange,
+  isPinMode,
+  onTogglePinMode,
+  onMapPinClick,
 }: MapPanelProps) {
   const isMapMicActive = isListening && listeningTarget === "map";
 
@@ -65,6 +75,11 @@ export default function MapPanel({
         centerLocation={currentLocation}
         showRouteLines={showRouteLines}
         showGridLines={showGridLines}
+        mapStyle={mapStyle}
+        onMapStyleChange={onMapStyleChange}
+        isPinMode={isPinMode}
+        onTogglePinMode={onTogglePinMode}
+        onMapPinClick={onMapPinClick}
       />
 
       {/* Floating Map Location Search Bar — clears mobile zoom controls and bottom nav */}

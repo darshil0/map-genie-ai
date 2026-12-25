@@ -14,7 +14,13 @@ export interface Place {
   longitude: number | null;
   geocodingStatus: "idle" | "loading" | "success" | "error";
   category: string;
+  day?: number;
+  timeSlot?: string;
 }
+
+export type TravelMode = "walking" | "driving";
+
+export type MapStyleId = "light" | "street" | "terrain" | "dark";
 
 export interface MapLocation {
   name: string;

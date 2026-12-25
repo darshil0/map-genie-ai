@@ -7,29 +7,26 @@ import React, { useEffect } from "react";
 import { MapPin, X } from "lucide-react";
 import { Place } from "../../types";
 
+interface PlaceFormData {
+  name: string;
+  description: string;
+  address: string;
+  category: string;
+  emoji: string;
+  whyMatch: string;
+  day: number;
+  timeSlot: string;
+}
+
 interface PlaceFormProps {
   editingPlace: Place | null;
-  formData: {
-    name: string;
-    description: string;
-    address: string;
-    category: string;
-    emoji: string;
-    whyMatch: string;
-  };
-  setFormData: React.Dispatch<
-    React.SetStateAction<{
-      name: string;
-      description: string;
-      address: string;
-      category: string;
-      emoji: string;
-      whyMatch: string;
-    }>
-  >;
+  formData: PlaceFormData;
+  setFormData: React.Dispatch<React.SetStateAction<PlaceFormData>>;
   setIsFormOpen: (val: boolean) => void;
   handleSaveCustomPlace: () => void;
   categoryEmojis: Record<string, string>;
+  availableDays: number[];
+  pinnedCoords?: { lat: number; lng: number } | null;
 }
 
 export default function PlaceForm({
@@ -39,6 +36,8 @@ export default function PlaceForm({
   setIsFormOpen,
   handleSaveCustomPlace,
   categoryEmojis,
+  availableDays,
+  pinnedCoords = null,
 }: PlaceFormProps) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -185,8 +184,63 @@ export default function PlaceForm({
               className="w-full bg-[var(--bg)] text-sm px-3 py-2 rounded-lg border border-[var(--border)] focus:border-[var(--accent2)] text-[var(--text)] placeholder:text-[var(--text-muted)]/75"
             />
             <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              Located automatically via OpenStreetMap Nominatim.
+              {pinnedCoords
+                ? `Pinned directly on the map (${pinnedCoords.lat.toFixed(5)}, ${pinnedCoords.lng.toFixed(5)}).`
+                : "Located automatically via OpenStreetMap Nominatim."}
             </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="place-day-select"
+                className="block text-xs font-medium text-[var(--text)] mb-1.5"
+              >
+                Trip day
+              </label>
+              <select
+                id="place-day-select"
+                value={formData.day}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    day: Number(e.target.value) || 1,
+                  }))
+                }
+                className="w-full bg-[var(--bg)] text-sm px-3 py-2 rounded-lg border border-[var(--border)] focus:border-[var(--accent2)] text-[var(--text)]"
+              >
+                {Array.from(
+                  new Set([
+                    ...availableDays,
+                    formData.day,
+                    Math.min(30, Math.max(...availableDays, 1) + 1),
+                  ]),
+                )
+                  .sort((a, b) => a - b)
+                  .map((d) => (
+                    <option key={d} value={d}>
+                      Day {d}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="place-time-input"
+                className="block text-xs font-medium text-[var(--text)] mb-1.5"
+              >
+                Time slot (optional)
+              </label>
+              <input
+                id="place-time-input"
+                type="time"
+                value={formData.timeSlot}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, timeSlot: e.target.value }))
+                }
+                className="w-full bg-[var(--bg)] text-sm px-3 py-2 rounded-lg border border-[var(--border)] focus:border-[var(--accent2)] text-[var(--text)] font-mono tabular-nums"
+              />
+            </div>
           </div>
 
           <div>
