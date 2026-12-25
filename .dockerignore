@@ -1,0 +1,24 @@
+# Dependencies & build contexts (keep package.json, package-lock.json, and dist/)
+node_modules/
+dev-dist/
+.git/
+.github/
+.aistudio/
+assets/
+docs/
+public/
+src/
+tests/
+*.md
+*.log
+.env
+.env.*
+.gitignore
+.dockerignore
+bun.lock
+index.html
+metadata.json
+tsconfig.json
+vite.config.ts
+Dockerfile
+LICENSE
