@@ -175,58 +175,42 @@ export default function MapContainer({
       // Calculate sequential routing sequence number matching the planner workspace
       const routeSeqNumber = placeIndex + 1;
 
-      // Category pulse color mapping for high-fidelity interactive pulsing
+      // Category color mapping for crisp map pins
       const catColorSpec: Record<
         string,
-        { pulse: string; border: string; glow: string; activeStroke: string }
+        { border: string; activeStroke: string }
       > = {
         cafe: {
-          pulse: "bg-indigo-500/30",
           border: "border-indigo-600",
-          glow: "bg-indigo-500/5",
-          activeStroke: "ring-indigo-500",
+          activeStroke: "ring-indigo-500/35",
         },
         restaurant: {
-          pulse: "bg-rose-500/30",
           border: "border-rose-600",
-          glow: "bg-rose-500/5",
-          activeStroke: "ring-rose-500",
+          activeStroke: "ring-rose-500/35",
         },
         museum: {
-          pulse: "bg-purple-500/30",
           border: "border-purple-600",
-          glow: "bg-purple-500/5",
-          activeStroke: "ring-purple-500",
+          activeStroke: "ring-purple-500/35",
         },
         temple: {
-          pulse: "bg-amber-600/30",
-          border: "border-amber-700",
-          glow: "bg-amber-600/5",
-          activeStroke: "ring-amber-600",
+          border: "border-amber-600",
+          activeStroke: "ring-amber-500/35",
         },
         park: {
-          pulse: "bg-emerald-600/30",
-          border: "border-emerald-700",
-          glow: "bg-emerald-600/5",
-          activeStroke: "ring-emerald-600",
+          border: "border-emerald-600",
+          activeStroke: "ring-emerald-500/35",
         },
         "scenic-overlook": {
-          pulse: "bg-sky-500/30",
           border: "border-sky-600",
-          glow: "bg-sky-500/5",
-          activeStroke: "ring-sky-500",
+          activeStroke: "ring-sky-500/35",
         },
         historic: {
-          pulse: "bg-yellow-600/30",
-          border: "border-yellow-700",
-          glow: "bg-yellow-600/5",
-          activeStroke: "ring-yellow-600",
+          border: "border-yellow-600",
+          activeStroke: "ring-yellow-500/35",
         },
         custom: {
-          pulse: "bg-slate-500/30",
           border: "border-slate-600",
-          glow: "bg-slate-500/5",
-          activeStroke: "ring-slate-500",
+          activeStroke: "ring-slate-500/35",
         },
       };
 
@@ -236,30 +220,17 @@ export default function MapContainer({
       const iconWrapper = document.createElement("div");
       iconWrapper.className = "relative flex items-center justify-center";
 
-      const halo = document.createElement("div");
-      if (!isResolved) {
-        halo.className =
-          "absolute -inset-2 rounded-full bg-amber-500/25 blur-xs animate-pulse";
-      } else if (isActive) {
-        halo.className = `absolute -inset-2.5 rounded-full ${spec.pulse} blur-xs animate-ping`;
-      } else if (isHovered) {
-        halo.className = `absolute -inset-3.5 rounded-full ${spec.pulse} blur-xs animate-pulse ring-4 ${spec.activeStroke}`;
-      } else {
-        halo.className = `absolute -inset-1 rounded-full ${spec.glow} blur-xs`;
-      }
-      iconWrapper.appendChild(halo);
-
       const pinCircle = document.createElement("div");
       if (isActive) {
-        pinCircle.className = `flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 shadow-md bg-white border-2 ${spec.border} text-2xl scale-125 z-50 shadow-slate-400/55 ring-2 ${spec.activeStroke} cursor-pointer hover:scale-110 active:scale-95`;
+        pinCircle.className = `flex items-center justify-center w-10 h-10 rounded-full transition-transform duration-200 shadow-lg bg-white border-2 ${spec.border} text-xl scale-115 z-50 ring-4 ${spec.activeStroke} cursor-pointer`;
       } else if (isHovered) {
-        pinCircle.className = `flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 shadow-md bg-white border-2 ${spec.border} text-2xl scale-110 z-40 shadow-slate-400/40 cursor-pointer hover:scale-110 active:scale-95`;
+        pinCircle.className = `flex items-center justify-center w-10 h-10 rounded-full transition-transform duration-200 shadow-md bg-white border-2 ${spec.border} text-xl scale-110 z-40 ring-2 ${spec.activeStroke} cursor-pointer`;
       } else if (!isResolved) {
         pinCircle.className =
-          "flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 shadow-md bg-amber-50 border border-amber-500/40 opacity-90 scale-95 cursor-pointer hover:scale-110 active:scale-95";
+          "flex items-center justify-center w-10 h-10 rounded-full transition-transform duration-200 shadow-sm bg-amber-50 border border-amber-400 opacity-95 text-lg cursor-pointer hover:scale-105";
       } else {
         pinCircle.className =
-          "flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 shadow-md bg-white border border-slate-300 hover:border-slate-500 text-xl cursor-pointer hover:scale-110 active:scale-95";
+          "flex items-center justify-center w-10 h-10 rounded-full transition-transform duration-200 shadow-md bg-white border border-slate-300 hover:border-slate-500 text-lg cursor-pointer hover:scale-105";
       }
 
       const emojiSpan = document.createElement("span");
@@ -270,15 +241,15 @@ export default function MapContainer({
       if (!isResolved) {
         const locatingBadge = document.createElement("div");
         locatingBadge.className =
-          "absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-500 text-[8px] font-bold text-white border border-white";
-        locatingBadge.textContent = place.geocodingStatus === "error" ? "!" : "⏱️";
+          "absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-amber-600 text-[9px] font-bold text-white border border-white shadow-sm";
+        locatingBadge.textContent = place.geocodingStatus === "error" ? "!" : "…";
         iconWrapper.appendChild(locatingBadge);
       }
 
       if (isResolved) {
         const seqBadge = document.createElement("div");
         seqBadge.className =
-          "absolute -top-1 -left-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-[9px] font-mono font-bold text-white border border-white shadow-sm";
+          "absolute -top-1 -left-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-indigo-700 text-[10px] font-mono tabular-nums font-semibold text-white border border-white shadow-sm";
         seqBadge.textContent = String(routeSeqNumber);
         iconWrapper.appendChild(seqBadge);
       }
@@ -292,58 +263,65 @@ export default function MapContainer({
 
       // Build Leaflet popup using DOM nodes and textContent (prevents XSS)
       const popupContent = document.createElement("div");
-      popupContent.className = "p-2 select-none min-w-[160px]";
+      popupContent.className = "p-3.5 select-none min-w-[200px] max-w-[260px]";
 
       const popupHeader = document.createElement("div");
       popupHeader.className =
-        "flex items-center gap-1.5 font-display font-semibold text-slate-900";
-
-      if (routeSeqNumber !== null) {
-        const spotNumEl = document.createElement("span");
-        spotNumEl.className =
-          "bg-indigo-600 text-white text-[9px] font-mono px-1.5 py-0.5 rounded-sm select-none mr-1";
-        spotNumEl.textContent = `Spot ${routeSeqNumber}`;
-        popupHeader.appendChild(spotNumEl);
-      }
+        "flex items-center gap-2 font-display font-bold text-slate-900 text-sm leading-snug";
 
       const popupEmoji = document.createElement("span");
-      popupEmoji.className = "text-xl";
+      popupEmoji.className = "text-lg shrink-0";
       popupEmoji.textContent = place.emoji || "📍";
       popupHeader.appendChild(popupEmoji);
 
       const popupName = document.createElement("span");
-      popupName.className = "text-slate-950 font-bold";
+      popupName.className = "text-slate-900 font-bold truncate";
       popupName.textContent = place.name;
       popupHeader.appendChild(popupName);
       popupContent.appendChild(popupHeader);
 
-      const popupDesc = document.createElement("p");
-      popupDesc.className =
-        "mt-1.5 text-xs text-slate-700 leading-snug font-sans font-medium";
-      popupDesc.textContent = place.description;
-      popupContent.appendChild(popupDesc);
+      const popupMeta = document.createElement("div");
+      popupMeta.className =
+        "mt-1 text-[11px] text-slate-500 font-sans flex items-center gap-1.5";
+      const spotNumEl = document.createElement("span");
+      spotNumEl.className = "font-mono tabular-nums font-semibold text-indigo-700";
+      spotNumEl.textContent = `Stop ${routeSeqNumber}`;
+      popupMeta.appendChild(spotNumEl);
+
+      const metaSep = document.createElement("span");
+      metaSep.textContent = "·";
+      popupMeta.appendChild(metaSep);
+
+      const popupCategory = document.createElement("span");
+      popupCategory.className = "capitalize";
+      popupCategory.textContent = place.category.replace(/-/g, " ");
+      popupMeta.appendChild(popupCategory);
+      popupContent.appendChild(popupMeta);
+
+      if (place.description) {
+        const popupDesc = document.createElement("p");
+        popupDesc.className =
+          "mt-2 text-xs text-slate-700 leading-relaxed font-sans";
+        popupDesc.textContent = place.description;
+        popupContent.appendChild(popupDesc);
+      }
 
       const popupFooter = document.createElement("div");
       popupFooter.className =
-        "mt-2 text-[9px] font-mono text-slate-500 border-t border-slate-200 pt-1.5 flex items-center justify-between";
-
-      const popupCategory = document.createElement("span");
-      popupCategory.className = "uppercase tracking-wider font-bold text-indigo-700";
-      popupCategory.textContent = place.category;
-      popupFooter.appendChild(popupCategory);
+        "mt-2.5 text-[11px] font-sans text-slate-500 border-t border-slate-200 pt-2 flex items-center justify-between";
 
       const popupStatus = document.createElement("span");
       if (place.geocodingStatus === "success") {
-        popupStatus.className = "text-emerald-700 font-bold";
-        popupStatus.textContent = "Live Plot";
+        popupStatus.className = "text-teal-700 font-medium";
+        popupStatus.textContent = "Mapped";
       } else if (place.geocodingStatus === "loading") {
-        popupStatus.className = "text-amber-700 font-bold";
+        popupStatus.className = "text-amber-700 font-medium";
         popupStatus.textContent = "Locating...";
       } else if (place.geocodingStatus === "error") {
-        popupStatus.className = "text-rose-700 font-bold";
+        popupStatus.className = "text-rose-700 font-medium";
         popupStatus.textContent = "Location unavailable";
       } else {
-        popupStatus.className = "text-slate-600 font-bold";
+        popupStatus.className = "text-slate-600 font-medium";
         popupStatus.textContent = "Pending";
       }
       popupFooter.appendChild(popupStatus);
@@ -478,23 +456,23 @@ export default function MapContainer({
       .filter((coord): coord is [number, number] => coord !== null);
 
     if (latLngs.length > 1) {
-      // Glow polyline: broad translucent underlay simulating neon reflection
+      // Soft underlay for clear legibility over street labels
       const glowLine = L.polyline(latLngs, {
-        color: "#6366f1", // Indigo-500
-        weight: 9,
-        opacity: 0.22,
+        color: "#4338ca",
+        weight: 8,
+        opacity: 0.14,
         lineJoin: "round",
         lineCap: "round",
       }).addTo(map);
 
-      // Core dash line: bright vibrant overlay indicating forward pathway motion
+      // Core dashed route line
       const coreLine = L.polyline(latLngs, {
-        color: "#818cf8", // Indigo-400
-        weight: 3.5,
-        opacity: 0.9,
+        color: "#4338ca",
+        weight: 3,
+        opacity: 0.85,
         lineJoin: "round",
         lineCap: "round",
-        dashArray: "8, 8",
+        dashArray: "7, 7",
       }).addTo(map);
 
       routePolylinesRef.current = [glowLine, coreLine];
@@ -507,28 +485,26 @@ export default function MapContainer({
   }, [places, showRouteLines]);
 
   return (
-    <div className="w-full h-full relative overflow-hidden bg-[var(--bg)] border border-[var(--border)] shadow-xl">
-      {/* Absolute Dynamic Grid backdrop texture */}
+    <div className="w-full h-full relative overflow-hidden bg-[var(--bg)]">
+      {/* Subtle cartographic coordinate grid overlay */}
       {showGridLines && (
         <div
-          className="absolute inset-0 z-10 pointer-events-none opacity-[0.05]"
-          style={{
-            backgroundImage:
-              "linear-gradient(rgba(15, 23, 42, 0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(15, 23, 42, 0.08) 1px, transparent 1px)",
-            backgroundSize: "24px 24px",
-          }}
+          className="absolute inset-0 z-10 pointer-events-none map-grid-overlay"
+          aria-hidden="true"
         />
       )}
 
-      {/* Absolute Header Overlay in map showing current region context */}
+      {/* Active map center badge */}
       {centerLocation && (
-        <div className="absolute top-4 left-4 z-40 bg-[var(--surface-blur)] backdrop-blur-md px-3.5 py-2 rounded-full border border-[var(--border)] shadow-md text-[10px] font-mono tracking-wider text-[var(--text)] select-none flex items-center gap-1.5 uppercase font-bold">
-          <span className="flex h-1.5 w-1.5 rounded-full bg-teal-600 animate-pulse"></span>
-          <span>Center: {centerLocation.name}</span>
+        <div className="absolute top-3.5 left-3.5 z-40 max-w-[calc(100%-225px)] sm:max-w-[280px] bg-[var(--surface-blur)] backdrop-blur-md px-3 py-1.5 rounded-xl border border-[var(--border)] shadow-[var(--shadow-md)] text-xs text-[var(--text)] select-none flex items-center gap-1.5">
+          <span className="text-[var(--text-muted)] shrink-0">Center</span>
+          <span className="font-semibold truncate" title={centerLocation.name}>
+            {centerLocation.name}
+          </span>
         </div>
       )}
 
-      {/* Absolute Real-Time Weather Widget Overlay in map */}
+      {/* Live weather overlay */}
       {(() => {
         const firstValidPlace = places.find((p) =>
           hasValidCoords(p.latitude, p.longitude),
@@ -550,7 +526,7 @@ export default function MapContainer({
         if (!weatherCenter) return null;
 
         return (
-          <div className="absolute top-4 right-4 z-40">
+          <div className="absolute top-3.5 right-3.5 z-40">
             <WeatherWidget
               latitude={weatherCenter.latitude}
               longitude={weatherCenter.longitude}

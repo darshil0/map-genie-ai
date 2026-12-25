@@ -5,7 +5,7 @@
 
 import React, { useState } from "react";
 import { Place } from "../types";
-import { BarChart3, Sparkles, Map, ChevronDown, ChevronUp, Route } from "lucide-react";
+import { BarChart3, ChevronDown, ChevronUp, Map, Route } from "lucide-react";
 import { formatDistance, hasValidCoordinates } from "../utils/route";
 
 interface ItineraryAnalyticsProps {
@@ -13,15 +13,15 @@ interface ItineraryAnalyticsProps {
   totalDistanceKm?: number | null;
 }
 
-const CATEGORY_COLORS: Record<string, { text: string; bar: string }> = {
-  cafe: { text: "text-indigo-700", bar: "bg-indigo-600" },
-  restaurant: { text: "text-rose-700", bar: "bg-rose-600" },
-  museum: { text: "text-purple-700", bar: "bg-purple-600" },
-  temple: { text: "text-amber-800", bar: "bg-amber-600" },
-  park: { text: "text-emerald-800", bar: "bg-emerald-600" },
-  "scenic-overlook": { text: "text-sky-800", bar: "bg-sky-600" },
-  historic: { text: "text-yellow-800", bar: "bg-yellow-600" },
-  custom: { text: "text-slate-700", bar: "bg-slate-600" },
+const CATEGORY_COLORS: Record<string, { bar: string }> = {
+  cafe: { bar: "bg-indigo-600" },
+  restaurant: { bar: "bg-rose-600" },
+  museum: { bar: "bg-purple-600" },
+  temple: { bar: "bg-amber-600" },
+  park: { bar: "bg-emerald-600" },
+  "scenic-overlook": { bar: "bg-sky-600" },
+  historic: { bar: "bg-yellow-600" },
+  custom: { bar: "bg-slate-600" },
 };
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -67,22 +67,23 @@ export default function ItineraryAnalytics({
       : "Mixed";
 
   return (
-    <div className="rounded-2xl bg-white border border-[var(--border)] shadow-sm select-none overflow-hidden">
-      {/* Collapsible Header */}
+    <div className="rounded-xl bg-[var(--surface)] border border-[var(--border)] select-none overflow-hidden">
       <button
         type="button"
         onClick={() => setIsExpanded((prev) => !prev)}
         aria-expanded={isExpanded}
-        className="w-full flex items-center justify-between px-3 py-2.5 hover:bg-[var(--surface2)]/70 transition-colors cursor-pointer text-left"
+        className="w-full flex items-center justify-between gap-2 px-3 py-2 hover:bg-[var(--bg)] transition-colors cursor-pointer text-left"
       >
-        <span className="text-[10px] uppercase font-bold font-mono tracking-wider text-indigo-700 flex items-center gap-1.5 min-w-0">
-          <BarChart3 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-          <span>Itinerary Summary</span>
+        <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-1.5 min-w-0">
+          <BarChart3 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+          <span className="truncate">Itinerary summary</span>
         </span>
-        <span className="flex items-center gap-2 text-[10px] font-mono font-semibold text-[var(--text-muted)] shrink-0">
+        <span className="flex items-center gap-1.5 text-xs font-mono tabular-nums text-[var(--text-muted)] shrink-0">
           <span>
             {totalSpots} {totalSpots === 1 ? "stop" : "stops"}
-            {totalDistanceKm !== null ? ` · ${formatDistance(totalDistanceKm)}` : ""}
+            {totalDistanceKm !== null
+              ? ` · ${formatDistance(totalDistanceKm)}`
+              : ""}
           </span>
           {isExpanded ? (
             <ChevronUp className="w-3.5 h-3.5 text-[var(--text-muted)]" />
@@ -93,74 +94,64 @@ export default function ItineraryAnalytics({
       </button>
 
       {isExpanded && (
-        <div className="px-3 pb-3 pt-2 border-t border-[var(--border)] space-y-3">
-          {/* KPI Summary Widgets */}
-          <div className="grid grid-cols-2 gap-2 text-left">
-            <div className="p-2 bg-[var(--surface2)] rounded-xl border border-[var(--border)] space-y-0.5">
-              <span className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] font-mono font-semibold">
-                Total Stops
+        <div className="border-t border-[var(--border)] text-left">
+          {/* Primary KPIs separated by hairlines */}
+          <div className="grid grid-cols-2 divide-x divide-[var(--border)]">
+            <div className="px-3 py-2.5">
+              <span className="text-[11px] text-[var(--text-muted)] block">
+                Total stops
               </span>
-              <div className="flex items-baseline gap-1">
-                <span className="text-lg font-display font-bold text-[var(--text)] leading-tight">
-                  {totalSpots}
-                </span>
-                <span className="text-[10px] text-[var(--text-muted)] font-medium">
-                  places
-                </span>
-              </div>
+              <span className="font-display font-bold text-lg text-[var(--text)] tabular-nums leading-tight">
+                {totalSpots}
+              </span>
             </div>
 
-            <div className="p-2 bg-[var(--surface2)] rounded-xl border border-[var(--border)] space-y-0.5 truncate">
-              <span className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] font-mono font-semibold">
-                Top Category
+            <div className="px-3 py-2.5 min-w-0">
+              <span className="text-[11px] text-[var(--text-muted)] block">
+                Top category
               </span>
-              <div className="flex items-center gap-1 mt-0.5 font-sans">
-                <Sparkles className="w-3 h-3 text-indigo-600 shrink-0" />
-                <span className="text-xs font-bold text-[var(--text)] truncate">
-                  {primaryVibe}
-                </span>
-              </div>
+              <span className="text-sm font-semibold text-[var(--text)] truncate block leading-6">
+                {primaryVibe}
+              </span>
             </div>
           </div>
 
           {totalDistanceKm !== null && (
-            <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-teal-50 border border-teal-200 text-[10px] font-mono text-teal-900">
-              <span className="flex items-center gap-1.5 font-semibold">
-                <Route className="w-3.5 h-3.5 text-teal-700" />
-                <span>Est. Straight-Line Route</span>
+            <div className="px-3 py-2 border-t border-[var(--border)] flex items-center justify-between gap-2 text-xs text-[var(--text)]">
+              <span className="flex items-center gap-1.5 text-[var(--text-muted)]">
+                <Route className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                <span>Est. straight-line distance</span>
               </span>
-              <span className="font-bold">{formatDistance(totalDistanceKm)}</span>
+              <span className="font-mono font-semibold tabular-nums text-[var(--accent)]">
+                {formatDistance(totalDistanceKm)}
+              </span>
             </div>
           )}
 
-          {/* Category Distribution */}
-          <div className="space-y-1.5 text-left">
-            <span className="text-[9px] uppercase tracking-wider font-mono font-semibold text-[var(--text-muted)]">
-              Category Breakdown
+          {/* Category Breakdown */}
+          <div className="px-3 py-2.5 border-t border-[var(--border)] space-y-2">
+            <span className="text-[11px] font-medium text-[var(--text-muted)] block">
+              Category breakdown
             </span>
-            <div className="space-y-1.5 max-h-[120px] overflow-y-auto pr-1">
+            <div className="space-y-1.5 max-h-[116px] overflow-y-auto panel-scroll pr-1">
               {sortedCategories.map(([catKey, count]) => {
-                const percentage = totalSpots > 0 ? (count / totalSpots) * 100 : 0;
+                const percentage =
+                  totalSpots > 0 ? (count / totalSpots) * 100 : 0;
                 const style = CATEGORY_COLORS[catKey] || CATEGORY_COLORS.custom;
 
                 return (
-                  <div key={catKey} className="flex flex-col space-y-1">
-                    <div className="flex items-center justify-between text-[10px] font-mono">
-                      <span className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-[var(--text-muted)] w-4 text-right font-semibold">
-                          {count}x
-                        </span>
-                        <span className={`font-bold ${style.text}`}>
-                          {CATEGORY_LABEL[catKey] || catKey}
-                        </span>
+                  <div key={catKey} className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+                      <span className="font-sans font-medium text-[var(--text)]">
+                        {CATEGORY_LABEL[catKey] || catKey}
                       </span>
-                      <span className="text-[var(--text-muted)] text-[9px] font-semibold">
-                        {Math.round(percentage)}%
+                      <span className="text-[var(--text-muted)]">
+                        {count} ({Math.round(percentage)}%)
                       </span>
                     </div>
-                    <div className="h-1.5 w-full bg-slate-200/80 rounded-full overflow-hidden">
+                    <div className="h-1.5 w-full bg-[var(--surface2)] rounded-full overflow-hidden">
                       <div
-                        className={`h-full rounded-full transition-all duration-500 ease-out ${style.bar}`}
+                        className={`h-full rounded-full transition-all duration-300 ${style.bar}`}
                         style={{ width: `${percentage}%` }}
                       />
                     </div>
@@ -171,19 +162,19 @@ export default function ItineraryAnalytics({
           </div>
 
           {/* Geocode Resolution Rate */}
-          <div className="flex items-center justify-between pt-2 border-t border-[var(--border)] text-[9px] font-mono text-[var(--text-muted)]">
-            <span className="flex items-center gap-1 font-semibold">
-              <Map className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Mapped Stops</span>
+          <div className="px-3 py-2 border-t border-[var(--border)] flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+            <span className="flex items-center gap-1.5">
+              <Map className="w-3.5 h-3.5 text-[var(--accent2)] shrink-0" />
+              <span>Mapped stops</span>
             </span>
             <span
-              className={
+              className={`font-mono font-semibold tabular-nums ${
                 geocodeRate === 100
-                  ? "text-emerald-700 font-bold"
-                  : "text-indigo-700 font-bold"
-              }
+                  ? "text-[var(--accent)]"
+                  : "text-[var(--accent2)]"
+              }`}
             >
-              {geocodeRate}% resolved ({geocodedCount}/{totalSpots})
+              {geocodeRate}% ({geocodedCount}/{totalSpots})
             </span>
           </div>
         </div>

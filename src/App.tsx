@@ -33,14 +33,14 @@ const CATEGORY_EMOJIS: Record<string, string> = {
 };
 
 const CATEGORY_LABELS: Record<string, string> = {
-  cafe: "☕ Cafes",
-  restaurant: "🍣 Dining",
-  museum: "🖼️ Museums",
-  temple: "⛩️ Temples",
-  park: "🌳 Parks",
-  "scenic-overlook": "🌄 Vistas",
-  historic: "🏰 Historic",
-  custom: "📍 Handcrafted",
+  cafe: "Cafe",
+  restaurant: "Dining",
+  museum: "Museum",
+  temple: "Temple",
+  park: "Park",
+  "scenic-overlook": "Overlook",
+  historic: "Historic",
+  custom: "Custom",
 };
 
 const CATEGORY_CHIPS = [
@@ -48,57 +48,49 @@ const CATEGORY_CHIPS = [
     id: "cafe",
     label: "Cafes",
     emoji: "☕",
-    color:
-      "text-indigo-700 bg-indigo-50 border-indigo-200 hover:border-indigo-400 hover:bg-indigo-100/60 font-medium",
+    color: "text-indigo-900 bg-indigo-50 border-indigo-200 hover:bg-indigo-100/70",
   },
   {
     id: "restaurant",
     label: "Dining",
     emoji: "🍣",
-    color:
-      "text-rose-700 bg-rose-50 border-rose-200 hover:border-rose-400 hover:bg-rose-100/60 font-medium",
+    color: "text-indigo-900 bg-indigo-50 border-indigo-200 hover:bg-indigo-100/70",
   },
   {
     id: "museum",
     label: "Museums",
     emoji: "🖼️",
-    color:
-      "text-purple-700 bg-purple-50 border-purple-200 hover:border-purple-400 hover:bg-purple-100/60 font-medium",
+    color: "text-indigo-900 bg-indigo-50 border-indigo-200 hover:bg-indigo-100/70",
   },
   {
     id: "temple",
     label: "Temples",
     emoji: "⛩️",
-    color:
-      "text-amber-800 bg-amber-50 border-amber-200 hover:border-amber-400 hover:bg-amber-100/60 font-medium",
+    color: "text-indigo-900 bg-indigo-50 border-indigo-200 hover:bg-indigo-100/70",
   },
   {
     id: "park",
     label: "Parks",
     emoji: "🌳",
-    color:
-      "text-emerald-800 bg-emerald-50 border-emerald-200 hover:border-emerald-400 hover:bg-emerald-100/60 font-medium",
+    color: "text-teal-900 bg-teal-50 border-teal-200 hover:bg-teal-100/70",
   },
   {
     id: "scenic-overlook",
     label: "Vistas",
     emoji: "🌄",
-    color:
-      "text-sky-700 bg-sky-50 border-sky-200 hover:border-sky-400 hover:bg-sky-100/60 font-medium",
+    color: "text-teal-900 bg-teal-50 border-teal-200 hover:bg-teal-100/70",
   },
   {
     id: "historic",
     label: "Historic",
     emoji: "🏰",
-    color:
-      "text-yellow-800 bg-yellow-50 border-yellow-200 hover:border-yellow-400 hover:bg-yellow-100/60 font-medium",
+    color: "text-slate-900 bg-slate-100 border-slate-300 hover:bg-slate-200/70",
   },
   {
     id: "custom",
-    label: "Custom Pins",
+    label: "Custom",
     emoji: "📍",
-    color:
-      "text-slate-800 bg-slate-100 border-slate-300 hover:border-slate-400 hover:bg-slate-200/60 font-medium",
+    color: "text-slate-900 bg-slate-100 border-slate-300 hover:bg-slate-200/70",
   },
 ];
 
@@ -1185,7 +1177,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex flex-col lg:flex-row h-screen w-screen overflow-hidden bg-[var(--bg)] text-[var(--text)] font-sans relative">
+    <div className="flex flex-col lg:flex-row h-screen w-screen overflow-hidden bg-[var(--bg)] text-[var(--text)] font-sans relative pb-16 lg:pb-0">
       <ControlPanel
         mobileActiveTab={mobileActiveTab}
         resetSession={resetSession}

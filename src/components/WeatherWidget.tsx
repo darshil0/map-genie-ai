@@ -84,7 +84,7 @@ export default function WeatherWidget({
     const timeoutId = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, 10000); // 10 second timeout
+    }, 10000);
 
     setLoading(true);
     setError(null);
@@ -164,122 +164,90 @@ export default function WeatherWidget({
 
   if (!coordsValid) return null;
 
-  // Render weather illustration matched to live WMO Code (high-contrast light mode)
   const getWeatherDecoration = (code: number) => {
     if (code === 0) {
       return {
-        condition: "Clear Sky",
-        themeClass: "bg-amber-50 border-amber-200 text-amber-800",
-        icon: <Sun className="w-4 h-4 text-amber-600 animate-spin-slow" />,
-        glowColor: "bg-amber-400/20",
+        condition: "Clear",
+        icon: <Sun className="w-4 h-4 text-amber-600 shrink-0" />,
       };
     }
     if ([1, 2, 3].includes(code)) {
       return {
-        condition: "Partly Cloudy",
-        themeClass: "bg-sky-50 border-sky-200 text-sky-900",
-        icon: <CloudSun className="w-4 h-4 text-sky-600" />,
-        glowColor: "bg-sky-300/25",
+        condition: "Partly cloudy",
+        icon: <CloudSun className="w-4 h-4 text-sky-600 shrink-0" />,
       };
     }
     if ([45, 48].includes(code)) {
       return {
-        condition: "Foggy Mist",
-        themeClass: "bg-slate-100 border-slate-300 text-slate-700",
-        icon: <Cloud className="w-4 h-4 text-slate-500" />,
-        glowColor: "bg-slate-300/25",
+        condition: "Foggy",
+        icon: <Cloud className="w-4 h-4 text-slate-500 shrink-0" />,
       };
     }
     if ([51, 53, 55, 56, 57].includes(code)) {
       return {
-        condition: "Drizzling",
-        themeClass: "bg-sky-50 border-sky-300 text-sky-900",
-        icon: <CloudRain className="w-4 h-4 text-sky-600" />,
-        glowColor: "bg-sky-300/30",
+        condition: "Drizzle",
+        icon: <CloudRain className="w-4 h-4 text-sky-600 shrink-0" />,
       };
     }
     if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) {
       return {
-        condition: "Rainy Shower",
-        themeClass: "bg-indigo-50 border-indigo-200 text-indigo-800",
-        icon: <CloudRain className="w-4 h-4 text-indigo-600 animate-pulse" />,
-        glowColor: "bg-indigo-300/25",
+        condition: "Rain",
+        icon: <CloudRain className="w-4 h-4 text-indigo-600 shrink-0" />,
       };
     }
     if ([71, 73, 75, 77, 85, 86].includes(code)) {
       return {
-        condition: "Snowfall",
-        themeClass: "bg-cyan-50 border-cyan-200 text-cyan-900",
-        icon: (
-          <CloudSnow className="w-4 h-4 text-cyan-700 animate-bounce-slow" />
-        ),
-        glowColor: "bg-cyan-200/35",
+        condition: "Snow",
+        icon: <CloudSnow className="w-4 h-4 text-cyan-700 shrink-0" />,
       };
     }
     if ([95, 96, 99].includes(code)) {
       return {
-        condition: "Thunderstorm",
-        themeClass: "bg-purple-50 border-purple-200 text-purple-900",
-        icon: (
-          <CloudLightning className="w-4 h-4 text-purple-700 animate-pulse" />
-        ),
-        glowColor: "bg-purple-300/25",
+        condition: "Storm",
+        icon: <CloudLightning className="w-4 h-4 text-purple-700 shrink-0" />,
       };
     }
     return {
       condition: "Overcast",
-      themeClass: "bg-slate-100 border-slate-300 text-slate-800",
-      icon: <Cloud className="w-4 h-4 text-slate-600" />,
-      glowColor: "bg-slate-300/25",
+      icon: <Cloud className="w-4 h-4 text-slate-600 shrink-0" />,
     };
   };
 
   const dec = weather ? getWeatherDecoration(weather.weatherCode) : null;
 
   return (
-    <div className="rounded-2xl bg-[var(--surface-blur)] border border-[var(--border)] shadow-lg backdrop-blur-md select-none transition-all duration-300 w-[236px] sm:w-[252px] hover:shadow-xl">
-      {/* Loading state indicator */}
+    <div className="rounded-xl bg-[var(--surface-blur)] border border-[var(--border)] shadow-[var(--shadow-md)] backdrop-blur-md select-none w-[198px] sm:w-[228px]">
       {loading && !weather && (
-        <div className="flex items-center justify-center py-4 px-3 gap-2 text-xs font-mono text-[var(--text-muted)] font-semibold">
-          <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-600" />
-          <span>Loading forecast...</span>
+        <div className="flex items-center justify-center py-3 px-3 gap-2 text-xs text-[var(--text-muted)]">
+          <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--accent2)]" />
+          <span>Loading weather...</span>
         </div>
       )}
 
-      {/* Error state fallback */}
       {error && !weather && (
-        <div className="flex items-center justify-between gap-2 p-3 text-xs font-mono text-rose-700">
-          <span className="flex items-center gap-1.5 font-semibold">
-            <span className="h-1.5 w-1.5 rounded-full bg-rose-600" />
-            <span>Weather unavailable</span>
-          </span>
+        <div className="flex items-center justify-between gap-2 p-3 text-xs text-rose-800">
+          <span className="font-medium truncate">Weather unavailable</span>
           <button
             type="button"
             onClick={fetchWeather}
-            className="px-2 py-1 rounded-md bg-rose-50 hover:bg-rose-600 border border-rose-200 hover:border-rose-600 text-rose-700 hover:text-white font-bold transition-colors cursor-pointer"
+            className="px-2 py-1 rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:border-rose-600 text-rose-800 hover:text-white font-medium transition-colors cursor-pointer shrink-0"
           >
             Retry
           </button>
         </div>
       )}
 
-      {/* Structured weather data layout */}
       {weather && dec && (
-        <div className="flex flex-col p-3 rounded-2xl space-y-2.5 relative overflow-hidden">
-          {/* Subtle light accent halo */}
-          <div
-            className={`absolute -top-10 -right-10 h-20 w-20 rounded-full blur-2xl pointer-events-none transition-colors duration-500 ${dec.glowColor}`}
-          />
-
-          {/* Title & Unit Toggle */}
-          <div className="flex items-center justify-between relative z-10">
-            <div className="min-w-0 pr-2">
-              <span className="text-[10px] uppercase font-bold font-mono tracking-wider text-indigo-700 block">
-                Local Weather
+        <div className="p-3 space-y-2.5 text-left">
+          {/* Header & Segmented Unit Toggle */}
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[11px] font-medium text-[var(--text-muted)] block leading-tight">
+                Weather
               </span>
               {locationName && (
                 <span
-                  className="text-[10px] text-[var(--text-muted)] font-sans font-medium truncate block max-w-[140px]"
+                  className="text-xs font-semibold text-[var(--text)] truncate block leading-tight mt-0.5"
                   title={locationName}
                 >
                   {locationName}
@@ -287,75 +255,76 @@ export default function WeatherWidget({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsFahrenheit(!isFahrenheit)}
-              className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-50 hover:bg-indigo-600 border border-indigo-200 hover:border-indigo-600 text-indigo-700 hover:text-white transition-all duration-200 cursor-pointer shrink-0"
-              title={`Switch to ${isFahrenheit ? "Celsius" : "Fahrenheit"}`}
+            <div
+              className="inline-flex rounded-md bg-[var(--surface2)] p-0.5 shrink-0"
+              role="group"
+              aria-label="Temperature unit"
             >
-              {isFahrenheit ? "°F" : "°C"}
-            </button>
+              <button
+                type="button"
+                onClick={() => setIsFahrenheit(true)}
+                aria-pressed={isFahrenheit}
+                className={`px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded transition-colors cursor-pointer ${
+                  isFahrenheit
+                    ? "bg-[var(--surface)] text-[var(--text)] shadow-xs"
+                    : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                }`}
+              >
+                °F
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsFahrenheit(false)}
+                aria-pressed={!isFahrenheit}
+                className={`px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded transition-colors cursor-pointer ${
+                  !isFahrenheit
+                    ? "bg-[var(--surface)] text-[var(--text)] shadow-xs"
+                    : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                }`}
+              >
+                °C
+              </button>
+            </div>
           </div>
 
-          {/* Temperature & Condition Badge */}
-          <div className="flex items-center justify-between gap-2 relative z-10">
-            <div className="flex items-baseline gap-0.5">
+          {/* Primary Temp & Condition */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-baseline gap-0.5 tabular-nums">
               <span className="font-display font-bold text-2xl tracking-tight text-[var(--text)] leading-none">
-                {isFahrenheit
-                  ? `${weather.temperatureF}°`
-                  : `${weather.temperatureC}°`}
+                {isFahrenheit ? weather.temperatureF : weather.temperatureC}°
               </span>
-              <span className="text-[11px] font-mono font-semibold text-[var(--text-muted)]">
+              <span className="text-xs font-medium text-[var(--text-muted)]">
                 {isFahrenheit ? "F" : "C"}
               </span>
             </div>
 
-            <div
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium ${dec.themeClass}`}
-            >
+            <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text)] min-w-0">
               {dec.icon}
-              <span className="font-sans text-[10px] tracking-wide font-bold">
-                {dec.condition}
+              <span className="truncate">{dec.condition}</span>
+            </div>
+          </div>
+
+          {/* Details separated by subtle hairline divider */}
+          <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+            <span className="inline-flex items-center gap-1">
+              <Droplets className="w-3 h-3 text-sky-600 shrink-0" />
+              <span className="text-[var(--text)] font-medium">
+                {weather.humidity}%
               </span>
-            </div>
-          </div>
-
-          {/* Atmospheric details */}
-          <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-[var(--border)] text-[10px] font-mono relative z-10">
-            <div className="flex items-center gap-1.5 p-1.5 bg-[var(--surface2)] rounded-lg border border-[var(--border)]">
-              <Droplets className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-              <div className="flex flex-col truncate">
-                <span className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] leading-none">
-                  Humid
-                </span>
-                <span className="text-[var(--text)] mt-0.5 leading-none font-bold">
-                  {weather.humidity}%
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 p-1.5 bg-[var(--surface2)] rounded-lg border border-[var(--border)]">
-              <Wind className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-              <div className="flex flex-col truncate">
-                <span className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] leading-none">
-                  Wind
-                </span>
-                <span className="text-[var(--text)] mt-0.5 leading-none font-bold">
-                  {weather.windSpeed} mph
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Forecast footer */}
-          <div className="flex items-center justify-between text-[9px] font-mono text-[var(--text-muted)] select-none relative z-10">
-            <span>
-              Feels:{" "}
-              {isFahrenheit
-                ? `${weather.apparentTempF}°F`
-                : `${weather.apparentTempC}°C`}
             </span>
-            <span>{weather.time}</span>
+            <span className="inline-flex items-center gap-1">
+              <Wind className="w-3 h-3 text-[var(--accent2)] shrink-0" />
+              <span className="text-[var(--text)] font-medium">
+                {weather.windSpeed} mph
+              </span>
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] tabular-nums">
+            <span>
+              Feels {isFahrenheit ? `${weather.apparentTempF}°F` : `${weather.apparentTempC}°C`}
+            </span>
+            <span className="font-mono">{weather.time}</span>
           </div>
         </div>
       )}
