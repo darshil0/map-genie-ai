@@ -24,7 +24,7 @@ Map-Genie turns a natural-language prompt like "cozy coffee shops in Amsterdam" 
 - Styling: Tailwind CSS
 - Maps: Leaflet
 - Backend: Express.js + Node.js
-- AI: Google Gemini 1.5 Flash
+- AI: Google Gemini (`gemini-3.8-flash` default via `GEMINI_MODEL`)
 - Geocoding: OpenStreetMap Nominatim
 
 ---

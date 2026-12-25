@@ -101,6 +101,126 @@ const CATEGORY_CHIPS = [
   },
 ];
 
+function isValidLat(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= -90 && value <= 90;
+}
+
+function isValidLng(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= -180 && value <= 180;
+}
+
+function hasValidCoords(
+  lat: unknown,
+  lng: unknown,
+): lat is number {
+  return isValidLat(lat) && isValidLng(lng);
+}
+
+function safeJsonParse(raw: string | null): unknown {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function isValidLocation(value: unknown): value is MapLocation {
+  if (typeof value !== "object" || value === null) return false;
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.name === "string" &&
+    isValidLat(obj.latitude) &&
+    isValidLng(obj.longitude)
+  );
+}
+
+const VALID_GEOCODING_STATUSES = new Set(["idle", "loading", "success", "error"]);
+
+function isValidPlace(value: unknown): value is Place {
+  if (typeof value !== "object" || value === null) return false;
+  const obj = value as Record<string, unknown>;
+  const latValid = obj.latitude === null || isValidLat(obj.latitude);
+  const lngValid = obj.longitude === null || isValidLng(obj.longitude);
+  return (
+    typeof obj.id === "string" &&
+    typeof obj.name === "string" &&
+    typeof obj.description === "string" &&
+    typeof obj.whyMatch === "string" &&
+    typeof obj.emoji === "string" &&
+    typeof obj.address === "string" &&
+    latValid &&
+    lngValid &&
+    typeof obj.geocodingStatus === "string" &&
+    VALID_GEOCODING_STATUSES.has(obj.geocodingStatus) &&
+    typeof obj.category === "string"
+  );
+}
+
+function normalizePlace(value: unknown): Place | null {
+  if (typeof value !== "object" || value === null) return null;
+  const obj = value as Record<string, unknown>;
+  if (typeof obj.id !== "string" || typeof obj.name !== "string" || typeof obj.address !== "string") {
+    return null;
+  }
+  const hasCoords = isValidLat(obj.latitude) && isValidLng(obj.longitude);
+  const rawStatus = typeof obj.geocodingStatus === "string" && VALID_GEOCODING_STATUSES.has(obj.geocodingStatus)
+    ? (obj.geocodingStatus as Place["geocodingStatus"])
+    : hasCoords
+      ? "success"
+      : "idle";
+  const candidate: Place = {
+    id: obj.id,
+    name: obj.name,
+    description: typeof obj.description === "string" ? obj.description : "",
+    whyMatch: typeof obj.whyMatch === "string" ? obj.whyMatch : "",
+    emoji: typeof obj.emoji === "string" ? obj.emoji : "📍",
+    address: obj.address,
+    latitude: hasCoords ? (obj.latitude as number) : null,
+    longitude: hasCoords ? (obj.longitude as number) : null,
+    geocodingStatus: rawStatus === "success" && !hasCoords ? "error" : rawStatus,
+    category: typeof obj.category === "string" ? obj.category : "custom",
+  };
+  return isValidPlace(candidate) ? candidate : null;
+}
+
+function isValidMessage(value: unknown): value is Message {
+  if (typeof value !== "object" || value === null) return false;
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.id === "string" &&
+    (obj.sender === "user" || obj.sender === "assistant") &&
+    typeof obj.text === "string" &&
+    typeof obj.timestamp === "string"
+  );
+}
+
+interface SavedRoute {
+  name: string;
+  places: Place[];
+  centerLocation: MapLocation | null;
+}
+
+function normalizeSavedRoute(value: unknown): SavedRoute | null {
+  if (typeof value !== "object" || value === null) return null;
+  const obj = value as Record<string, unknown>;
+  if (typeof obj.name !== "string" || !Array.isArray(obj.places)) return null;
+  const normalizedPlaces = obj.places
+    .map(normalizePlace)
+    .filter((p): p is Place => p !== null);
+  const center =
+    obj.centerLocation === null || obj.centerLocation === undefined
+      ? null
+      : isValidLocation(obj.centerLocation)
+        ? obj.centerLocation
+        : null;
+  return {
+    name: obj.name,
+    places: normalizedPlaces,
+    centerLocation: center,
+  };
+}
+
 export default function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [places, setPlaces] = useState<Place[]>([]);
@@ -154,26 +274,61 @@ export default function App() {
 
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
+  const placesRef = useRef<Place[]>(places);
+  const selectedCategoriesRef = useRef<string[]>(selectedCategories);
 
-  // 1. Initial State Persistence
   useEffect(() => {
-    const savedMessages = localStorage.getItem("map_genie_messages");
-    const savedPlaces = localStorage.getItem("map_genie_places");
-    const savedLocation = localStorage.getItem("map_genie_location");
-    const savedCustomRoutes = localStorage.getItem(
-      "map_genie_custom_saved_routes",
-    );
+    placesRef.current = places;
+  }, [places]);
 
-    if (savedCustomRoutes) {
-      try {
-        setCustomSavedRoutes(JSON.parse(savedCustomRoutes));
-      } catch (_) {}
+  useEffect(() => {
+    selectedCategoriesRef.current = selectedCategories;
+  }, [selectedCategories]);
+
+  // 1. Initial State Persistence (guarded JSON.parse + shape validation)
+  useEffect(() => {
+    const parsedRoutes = safeJsonParse(
+      localStorage.getItem("map_genie_custom_saved_routes"),
+    );
+    if (Array.isArray(parsedRoutes)) {
+      const validRoutes = parsedRoutes
+        .map(normalizeSavedRoute)
+        .filter((r): r is SavedRoute => r !== null);
+      setCustomSavedRoutes(validRoutes);
     }
 
-    if (savedMessages && savedPlaces && savedLocation) {
-      setMessages(JSON.parse(savedMessages));
-      setPlaces(JSON.parse(savedPlaces));
-      setCurrentLocation(JSON.parse(savedLocation));
+    const parsedMessages = safeJsonParse(
+      localStorage.getItem("map_genie_messages"),
+    );
+    const parsedPlaces = safeJsonParse(
+      localStorage.getItem("map_genie_places"),
+    );
+    const parsedLocation = safeJsonParse(
+      localStorage.getItem("map_genie_location"),
+    );
+
+    const validMessages = Array.isArray(parsedMessages)
+      ? parsedMessages.filter(isValidMessage)
+      : [];
+    const validPlaces = Array.isArray(parsedPlaces)
+      ? parsedPlaces
+          .map(normalizePlace)
+          .filter((p): p is Place => p !== null)
+      : null;
+    const validLocation =
+      parsedLocation === null
+        ? null
+        : isValidLocation(parsedLocation)
+          ? parsedLocation
+          : null;
+
+    if (validMessages.length > 0 && validPlaces !== null) {
+      setMessages(validMessages);
+      setPlaces(validPlaces);
+      setCurrentLocation(validLocation);
+      if (parsedLocation !== null && validLocation === null) {
+        localStorage.removeItem("map_genie_location");
+      }
     } else {
       // Welcome Intro
       const welcomeMsg: Message = {
@@ -204,7 +359,7 @@ export default function App() {
     }
   }, []);
 
-  // 2. Persist State Changes
+  // 2. Persist State Changes (remove stored location when cleared)
   useEffect(() => {
     if (messages.length > 0) {
       localStorage.setItem("map_genie_messages", JSON.stringify(messages));
@@ -214,6 +369,8 @@ export default function App() {
           "map_genie_location",
           JSON.stringify(currentLocation),
         );
+      } else {
+        localStorage.removeItem("map_genie_location");
       }
     }
   }, [messages, places, currentLocation]);
@@ -336,112 +493,181 @@ export default function App() {
     setIsFormOpen(true);
   };
 
+  // Geocode a specific place and apply result only if address has not changed while in flight
+  const geocodePlaceById = async (
+    targetId: string,
+    targetAddress: string,
+    centerOnSuccess: boolean,
+  ) => {
+    try {
+      const coords = await geocodeAddress(targetAddress);
+      const latestMatch = placesRef.current.find(
+        (item) => item.id === targetId && item.address === targetAddress,
+      );
+
+      setPlaces((currentList) =>
+        currentList.map((item) => {
+          if (item.id !== targetId || item.address !== targetAddress) {
+            return item;
+          }
+          if (coords && isValidLat(coords.lat) && isValidLng(coords.lng)) {
+            return {
+              ...item,
+              latitude: coords.lat,
+              longitude: coords.lng,
+              geocodingStatus: "success",
+            };
+          }
+          return {
+            ...item,
+            latitude: null,
+            longitude: null,
+            geocodingStatus: "error",
+          };
+        }),
+      );
+
+      if (
+        centerOnSuccess &&
+        latestMatch &&
+        coords &&
+        isValidLat(coords.lat) &&
+        isValidLng(coords.lng)
+      ) {
+        setCurrentLocation({
+          name: latestMatch.name,
+          latitude: coords.lat,
+          longitude: coords.lng,
+        });
+      }
+    } catch (err) {
+      console.error("Geocoding failed for spot address:", err);
+      setPlaces((currentList) =>
+        currentList.map((item) => {
+          if (item.id !== targetId || item.address !== targetAddress) {
+            return item;
+          }
+          return {
+            ...item,
+            latitude: null,
+            longitude: null,
+            geocodingStatus: "error",
+          };
+        }),
+      );
+    }
+  };
+
+  // Retry failed geocoding for a spot
+  const handleRetryGeocode = (placeId: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const target = placesRef.current.find((p) => p.id === placeId);
+    if (!target || !target.address.trim()) return;
+
+    const targetAddress = target.address;
+    setPlaces((currentList) =>
+      currentList.map((item) =>
+        item.id === placeId
+          ? {
+              ...item,
+              latitude: null,
+              longitude: null,
+              geocodingStatus: "loading",
+            }
+          : item,
+      ),
+    );
+
+    void geocodePlaceById(placeId, targetAddress, false);
+  };
+
   // Handle Save of Custom Spot (Add/Update)
   const handleSaveCustomPlace = async () => {
-    if (!formData.name.trim() || !formData.address.trim()) {
+    const trimmedName = formData.name.trim();
+    const trimmedAddress = formData.address.trim();
+    if (!trimmedName || !trimmedAddress) {
       return;
     }
 
-    const isEdit = !!editingPlace;
-    const targetId = isEdit ? editingPlace!.id : `custom-${Date.now()}`;
-
-    // Get current centroid context for initial map alignment if they don't specify coords
-    const baseLat = currentLocation?.latitude ?? 52.3676;
-    const baseLng = currentLocation?.longitude ?? 4.9041;
+    const isEdit = editingPlace !== null;
+    const targetId = isEdit ? editingPlace.id : `custom-${Date.now()}`;
+    const addressChanged =
+      !isEdit || editingPlace.address.trim() !== trimmedAddress;
+    const existingHasCoords =
+      isEdit &&
+      editingPlace.latitude !== null &&
+      editingPlace.longitude !== null &&
+      hasValidCoords(editingPlace.latitude, editingPlace.longitude);
+    const shouldGeocode = addressChanged || !existingHasCoords;
 
     const newPlace: Place = {
       id: targetId,
-      name: formData.name.trim(),
+      name: trimmedName,
       description: formData.description.trim(),
       whyMatch: formData.whyMatch.trim(),
-      emoji: formData.emoji.trim(),
-      address: formData.address.trim(),
-      latitude: isEdit ? editingPlace!.latitude : baseLat,
-      longitude: isEdit ? editingPlace!.longitude : baseLng,
-      geocodingStatus: "loading",
+      emoji: formData.emoji.trim() || "📍",
+      address: trimmedAddress,
+      latitude: shouldGeocode ? null : editingPlace.latitude,
+      longitude: shouldGeocode ? null : editingPlace.longitude,
+      geocodingStatus: shouldGeocode ? "loading" : editingPlace.geocodingStatus,
       category: formData.category,
     };
 
-    let updatedPlacesList: Place[] = [];
-    if (isEdit) {
-      updatedPlacesList = places.map((p) => (p.id === targetId ? newPlace : p));
-    } else {
-      updatedPlacesList = [...places, newPlace];
-    }
-
-    setPlaces(updatedPlacesList);
+    setPlaces((currentList) =>
+      isEdit
+        ? currentList.map((p) => (p.id === targetId ? newPlace : p))
+        : [...currentList, newPlace],
+    );
     setIsFormOpen(false);
     setActiveTab("planner");
 
-    // Trigger async geocoding for target address
-    try {
-      const coords = await geocodeAddress(newPlace.address);
-      setPlaces((currentList) =>
-        currentList.map((item) => {
-          if (item.id === targetId) {
-            if (coords) {
-              // Center view on newly custom set location if it was geocoded successfully
-              if (!isEdit) {
-                setCurrentLocation({
-                  name: item.name,
-                  latitude: coords.lat,
-                  longitude: coords.lng,
-                });
-              }
-              return {
-                ...item,
-                latitude: coords.lat,
-                longitude: coords.lng,
-                geocodingStatus: "success",
-              };
-            } else {
-              return {
-                ...item,
-                latitude: item.latitude
-                  ? item.latitude + (Math.random() - 0.5) * 0.01
-                  : null,
-                longitude: item.longitude
-                  ? item.longitude + (Math.random() - 0.5) * 0.01
-                  : null,
-                geocodingStatus: "error",
-              };
-            }
-          }
-          return item;
-        }),
-      );
-    } catch (err) {
-      console.error("Geocoding failed for manual custom spot address:", err);
+    if (shouldGeocode) {
+      await geocodePlaceById(targetId, trimmedAddress, !isEdit);
     }
   };
 
   // Delete Place
   const handleDeletePlace = (id: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    const updatedList = places.filter((p) => p.id !== id);
-    setPlaces(updatedList);
+    setPlaces((currentList) => currentList.filter((p) => p.id !== id));
     if (activePlaceId === id) {
       setActivePlaceId(null);
     }
   };
 
-  // Swap Order of Places
+  // Swap Order of Places by ID so move up/down works correctly with category filters active
   const handleMovePlace = (
-    index: number,
+    placeId: string,
     direction: "up" | "down",
     e?: React.MouseEvent,
   ) => {
     e?.stopPropagation();
-    if (direction === "up" && index === 0) return;
-    if (direction === "down" && index === places.length - 1) return;
+    setPlaces((currentList) => {
+      const visibleIds = currentList
+        .filter((p) =>
+          selectedCategoriesRef.current.includes(p.category || "custom"),
+        )
+        .map((p) => p.id);
+      const visibleIndex = visibleIds.indexOf(placeId);
+      if (visibleIndex === -1) return currentList;
 
-    const newList = [...places];
-    const swapTargetIndex = direction === "up" ? index - 1 : index + 1;
-    const temp = newList[index];
-    newList[index] = newList[swapTargetIndex];
-    newList[swapTargetIndex] = temp;
+      const swapVisibleIndex =
+        direction === "up" ? visibleIndex - 1 : visibleIndex + 1;
+      if (swapVisibleIndex < 0 || swapVisibleIndex >= visibleIds.length) {
+        return currentList;
+      }
 
-    setPlaces(newList);
+      const swapTargetId = visibleIds[swapVisibleIndex];
+      const fullIndexA = currentList.findIndex((p) => p.id === placeId);
+      const fullIndexB = currentList.findIndex((p) => p.id === swapTargetId);
+      if (fullIndexA === -1 || fullIndexB === -1) return currentList;
+
+      const nextList = [...currentList];
+      const temp = nextList[fullIndexA];
+      nextList[fullIndexA] = nextList[fullIndexB];
+      nextList[fullIndexB] = temp;
+      return nextList;
+    });
   };
 
   // Full manual reset to construct itinerary completely from scratch
@@ -639,59 +865,59 @@ export default function App() {
       }
 
       const responseData = await response.json();
-      const { resolvedLocation, aiResponseText, spots } = responseData;
+      const { mode, resolvedLocation, aiResponseText, spots } = responseData;
 
-      const newCityLocation: MapLocation = {
-        name: resolvedLocation.name,
-        latitude: resolvedLocation.latitude,
-        longitude: resolvedLocation.longitude,
-      };
+      const hasResolvedLocation =
+        resolvedLocation &&
+        typeof resolvedLocation.name === "string" &&
+        isValidLat(resolvedLocation.latitude) &&
+        isValidLng(resolvedLocation.longitude);
 
-      // Set fallback map center and user locations instantly
-      setCurrentLocation(newCityLocation);
+      const newCityLocation: MapLocation | null = hasResolvedLocation
+        ? {
+            name: resolvedLocation.name,
+            latitude: resolvedLocation.latitude,
+            longitude: resolvedLocation.longitude,
+          }
+        : null;
 
-      // C. Model new generated spots with a 'loading' geocodingStatus
-      const formattedSpots: Place[] = (spots || []).map(
+      if (newCityLocation) {
+        setCurrentLocation(newCityLocation);
+      }
+
+      // C. Model new generated spots with null coordinates and 'loading' geocodingStatus
+      const formattedSpots: Place[] = (Array.isArray(spots) ? spots : []).map(
         (spot: any, idx: number) => ({
           id: `spot-${Date.now()}-${idx}`,
-          name: spot.name,
-          description: spot.description,
-          whyMatch: spot.whyMatch,
-          emoji: spot.emoji,
-          address: spot.address,
-          // Centroid coordinates act as placeholders instantly on map
-          latitude: newCityLocation.latitude,
-          longitude: newCityLocation.longitude,
+          name: typeof spot.name === "string" ? spot.name : "Unnamed Spot",
+          description:
+            typeof spot.description === "string" ? spot.description : "",
+          whyMatch: typeof spot.whyMatch === "string" ? spot.whyMatch : "",
+          emoji: typeof spot.emoji === "string" ? spot.emoji : "📍",
+          address: typeof spot.address === "string" ? spot.address : "",
+          latitude: null,
+          longitude: null,
           geocodingStatus: "loading",
-          category: spot.category,
+          category:
+            typeof spot.category === "string" ? spot.category : "custom",
         }),
       );
 
-      // Update places to clear previous unless user is doing refinements
-      const isRefinementPrompt =
-        textToSend.toLowerCase().includes("nearby") ||
-        textToSend.toLowerCase().includes("after") ||
-        textToSend.toLowerCase().includes("parks") ||
-        textToSend.toLowerCase().includes("and also") ||
-        textToSend.toLowerCase().includes("refine");
-
-      let updatedPlacesList: Place[] = [];
-      if (isRefinementPrompt) {
-        // Appending refined spots to existing spots
-        updatedPlacesList = [...places, ...formattedSpots];
-      } else {
-        // Full reload of current spots
-        updatedPlacesList = [...formattedSpots];
-      }
-
-      setPlaces(updatedPlacesList);
+      // Update places based on validated server mode ("append" or "replace")
+      const shouldAppend = mode === "append";
+      setPlaces((currentList) =>
+        shouldAppend ? [...currentList, ...formattedSpots] : [...formattedSpots],
+      );
 
       // D. Append Assistant text
       const assistantMsgId = `ast-${Date.now()}`;
       const assistantMessage: Message = {
         id: assistantMsgId,
         sender: "assistant",
-        text: aiResponseText,
+        text:
+          typeof aiResponseText === "string"
+            ? aiResponseText
+            : "Here are your suggested spots.",
         timestamp: new Date().toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
@@ -702,38 +928,9 @@ export default function App() {
 
       setMessages((prev) => [...prev, assistantMessage]);
 
-      // E. Resolve Geocoding asynchronously & update positions gracefully
-      formattedSpots.forEach(async (spot) => {
-        // Call free OSM Nominatim geocoding tool
-        const coords = await geocodeAddress(spot.address);
-
-        setPlaces((currentList) =>
-          currentList.map((item) => {
-            if (item.id === spot.id) {
-              if (coords) {
-                return {
-                  ...item,
-                  latitude: coords.lat,
-                  longitude: coords.lng,
-                  geocodingStatus: "success",
-                };
-              } else {
-                return {
-                  ...item,
-                  // If geocoding failed, scatter coordinates slightly around centroid for placeholder display
-                  latitude: item.latitude
-                    ? item.latitude + (Math.random() - 0.5) * 0.015
-                    : null,
-                  longitude: item.longitude
-                    ? item.longitude + (Math.random() - 0.5) * 0.015
-                    : null,
-                  geocodingStatus: "error",
-                };
-              }
-            }
-            return item;
-          }),
-        );
+      // E. Resolve Geocoding asynchronously via queued /api/geocode proxy (never fabricate pins on error)
+      formattedSpots.forEach((spot) => {
+        void geocodePlaceById(spot.id, spot.address, false);
       });
     } catch (err: any) {
       console.error("Failed loading Map Genie travel spots:", err);
@@ -756,7 +953,11 @@ export default function App() {
 
   const handleCardClick = (place: Place) => {
     setActivePlaceId(place.id);
-    if (place.latitude && place.longitude) {
+    if (
+      place.latitude !== null &&
+      place.longitude !== null &&
+      hasValidCoords(place.latitude, place.longitude)
+    ) {
       setCurrentLocation({
         name: place.name,
         latitude: place.latitude,
@@ -858,6 +1059,7 @@ export default function App() {
         handleExportItinerary={handleExportItinerary}
         handleCreateFromScratch={handleCreateFromScratch}
         handleMovePlace={handleMovePlace}
+        handleRetryGeocode={handleRetryGeocode}
         chatBottomRef={chatBottomRef}
         micError={micError}
         toggleListening={toggleListening}

@@ -21,7 +21,6 @@ concurrency:
 
 env:
   NODE_VERSION: "20"
-  PYTHON_VERSION: "3.12"
   IMAGE_NAME: map-genie
   BUILD_ARTIFACT_NAME: map-genie-dist
 
@@ -83,8 +82,8 @@ jobs:
             exit 1
           fi
 
-          if [[ ! -f "dist/index.html" ]]; then
-            echo "::error::Build failed: dist/index.html is missing."
+          if [[ ! -f "dist/client/index.html" ]]; then
+            echo "::error::Build failed: dist/client/index.html is missing."
             exit 1
           fi
 
@@ -106,7 +105,7 @@ jobs:
           compression-level: 6
 
   # ============================================================================
-  # STAGE 2: TESTS (NODE & PYTHON)
+  # STAGE 2: TESTS
   # ============================================================================
   test:
     name: Unit & Integration Tests (Node ${{ matrix.node-version }})
@@ -132,31 +131,13 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: backend_python/requirements.txt
-
       - name: Install Node dependencies
         run: npm ci
-
-      - name: Install Python dependencies
-        shell: bash
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r backend_python/requirements.txt
 
       - name: Run Node.js tests
         run: npm test
         env:
           NODE_ENV: test
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || 'test_key' }}
-
-      - name: Run Python tests
-        run: python -m pytest backend_python/test_server.py
-        env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || 'test_key' }}
 
   # ============================================================================
@@ -215,7 +196,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -f dist/index.html
+          test -f dist/client/index.html
           test -f dist/server.cjs
           ls -la dist
 

@@ -13,6 +13,15 @@ All notable changes to Map-Genie are documented below. This project follows the 
 ### Documentation
 - Refreshed `README.md` to match the current Node/Express + React app structure and local setup workflow.
 
+### Removed
+- Removed the unused `backend_python/` FastAPI backend and its CI/config references (Node/Express is the sole backend).
+
+### Security
+- Built Leaflet marker and popup content using safe DOM nodes (`textContent`) instead of HTML string interpolation.
+- Hardened `/api/chat` with strict payload validation, per-IP rate limiting (10 req/min), 30s timeout, response schema validation, and generic error responses.
+- Split build output into `dist/client` and `dist/server.cjs` so production only serves client assets.
+- Switched Gemini model selection to `process.env.GEMINI_MODEL` defaulting to `gemini-3.8-flash`.
+
 ---
 
 ## [1.8.2] - 2026-09-14

@@ -19,6 +19,22 @@ interface MapContainerProps {
   showGridLines?: boolean;
 }
 
+function hasValidCoords(
+  lat: number | null | undefined,
+  lng: number | null | undefined,
+): boolean {
+  return (
+    typeof lat === "number" &&
+    Number.isFinite(lat) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    typeof lng === "number" &&
+    Number.isFinite(lng) &&
+    lng >= -180 &&
+    lng <= 180
+  );
+}
+
 export default function MapContainer({
   places,
   activePlaceId,
@@ -34,22 +50,37 @@ export default function MapContainer({
   const markersRef = useRef<Record<string, L.Marker>>({});
   const routePolylinesRef = useRef<L.Polyline[]>([]);
 
-  // Capture latest callbacks in refs to avoid stale closures in Leaflet event handlers
+  // Capture latest callbacks and places map in refs to avoid stale closures in Leaflet event handlers
   const onPlaceClickRef = useRef(onPlaceClick);
   const onPlaceHoverRef = useRef(onPlaceHover);
+  const placesByIdRef = useRef<Record<string, Place>>({});
 
   useEffect(() => {
     onPlaceClickRef.current = onPlaceClick;
     onPlaceHoverRef.current = onPlaceHover;
   }, [onPlaceClick, onPlaceHover]);
 
+  useEffect(() => {
+    const nextMap: Record<string, Place> = {};
+    places.forEach((p) => {
+      nextMap[p.id] = p;
+    });
+    placesByIdRef.current = nextMap;
+  }, [places]);
+
   // 1. Initial Map Setup
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
-    // Default starting point (Amsterdam)
-    const initialLat = centerLocation?.latitude ?? 52.3676;
-    const initialLng = centerLocation?.longitude ?? 4.9041;
+    // Default map viewport only (does not invent any pin or weather location)
+    const initialLat =
+      centerLocation && hasValidCoords(centerLocation.latitude, centerLocation.longitude)
+        ? centerLocation.latitude
+        : 52.3676;
+    const initialLng =
+      centerLocation && hasValidCoords(centerLocation.latitude, centerLocation.longitude)
+        ? centerLocation.longitude
+        : 4.9041;
 
     const map = L.map(mapContainerRef.current, {
       zoomControl: false,
@@ -93,7 +124,13 @@ export default function MapContainer({
 
   // 2. Center & Smoothly Fly To the active location when requested
   useEffect(() => {
-    if (!mapInstanceRef.current || !centerLocation) return;
+    if (
+      !mapInstanceRef.current ||
+      !centerLocation ||
+      !hasValidCoords(centerLocation.latitude, centerLocation.longitude)
+    ) {
+      return;
+    }
     mapInstanceRef.current.setView(
       [centerLocation.latitude, centerLocation.longitude],
       mapInstanceRef.current.getZoom() ?? 13,
@@ -106,27 +143,37 @@ export default function MapContainer({
     const map = mapInstanceRef.current;
     if (!map) return;
 
-    // A. Identify places to remove
-    const placeIdsInProps = new Set(places.map((p) => p.id));
+    // A. Identify places to remove (deleted or lacking valid resolved coordinates)
+    const plottableIds = new Set(
+      places
+        .filter((p) => hasValidCoords(p.latitude, p.longitude))
+        .map((p) => p.id),
+    );
     Object.keys(markersRef.current).forEach((id) => {
-      if (!placeIdsInProps.has(id)) {
+      if (!plottableIds.has(id)) {
         markersRef.current[id].remove();
         delete markersRef.current[id];
       }
     });
 
-    // B. Add or update markers based on dynamic coords
-    places.forEach((place) => {
-      // Fallback: If place coordinates are not geocoded yet, position them transiently at the center to show placeholder
-      const lat = place.latitude ?? centerLocation?.latitude ?? 52.3676;
-      const lng = place.longitude ?? centerLocation?.longitude ?? 4.9041;
-      const isGeocoded = place.latitude !== null && place.longitude !== null;
+    // B. Add or update markers only for places with valid coordinates (0 is valid)
+    places.forEach((place, placeIndex) => {
+      if (
+        !hasValidCoords(place.latitude, place.longitude) ||
+        place.latitude === null ||
+        place.longitude === null
+      ) {
+        return;
+      }
+
+      const lat = place.latitude;
+      const lng = place.longitude;
+      const isResolved = place.geocodingStatus === "success";
       const isActive = place.id === activePlaceId;
       const isHovered = place.id === hoveredPlaceId;
 
-      // Calculate sequential routing sequence number to show badge overlay matching the planner workspace
-      const placeIndex = places.findIndex((p) => p.id === place.id);
-      const routeSeqNumber = placeIndex !== -1 ? placeIndex + 1 : null;
+      // Calculate sequential routing sequence number matching the planner workspace
+      const routeSeqNumber = placeIndex + 1;
 
       // Category pulse color mapping for high-fidelity interactive pulsing
       const catColorSpec: Record<
@@ -185,69 +232,123 @@ export default function MapContainer({
 
       const spec = catColorSpec[place.category] || catColorSpec.custom;
 
-      // Icon creation using category-specific CSS pulses
+      // Build marker icon using DOM nodes and textContent (prevents HTML injection)
+      const iconWrapper = document.createElement("div");
+      iconWrapper.className = "relative flex items-center justify-center";
+
+      const halo = document.createElement("div");
+      if (!isResolved) {
+        halo.className =
+          "absolute -inset-2 rounded-full bg-amber-500/25 blur-xs animate-pulse";
+      } else if (isActive) {
+        halo.className = `absolute -inset-2.5 rounded-full ${spec.pulse} blur-xs animate-ping`;
+      } else if (isHovered) {
+        halo.className = `absolute -inset-3.5 rounded-full ${spec.pulse} blur-xs animate-pulse ring-4 ${spec.activeStroke}`;
+      } else {
+        halo.className = `absolute -inset-1 rounded-full ${spec.glow} blur-xs`;
+      }
+      iconWrapper.appendChild(halo);
+
+      const pinCircle = document.createElement("div");
+      if (isActive) {
+        pinCircle.className = `flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 shadow-md bg-white border-2 ${spec.border} text-2xl scale-125 z-50 shadow-slate-400/55 ring-2 ${spec.activeStroke} cursor-pointer hover:scale-110 active:scale-95`;
+      } else if (isHovered) {
+        pinCircle.className = `flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 shadow-md bg-white border-2 ${spec.border} text-2xl scale-110 z-40 shadow-slate-400/40 cursor-pointer hover:scale-110 active:scale-95`;
+      } else if (!isResolved) {
+        pinCircle.className =
+          "flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 shadow-md bg-amber-50 border border-amber-500/40 opacity-90 scale-95 cursor-pointer hover:scale-110 active:scale-95";
+      } else {
+        pinCircle.className =
+          "flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 shadow-md bg-white border border-slate-300 hover:border-slate-500 text-xl cursor-pointer hover:scale-110 active:scale-95";
+      }
+
+      const emojiSpan = document.createElement("span");
+      emojiSpan.textContent = place.emoji || "📍";
+      pinCircle.appendChild(emojiSpan);
+      iconWrapper.appendChild(pinCircle);
+
+      if (!isResolved) {
+        const locatingBadge = document.createElement("div");
+        locatingBadge.className =
+          "absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-500 text-[8px] font-bold text-white border border-white";
+        locatingBadge.textContent = place.geocodingStatus === "error" ? "!" : "⏱️";
+        iconWrapper.appendChild(locatingBadge);
+      }
+
+      if (isResolved) {
+        const seqBadge = document.createElement("div");
+        seqBadge.className =
+          "absolute -top-1 -left-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-[9px] font-mono font-bold text-white border border-white shadow-sm";
+        seqBadge.textContent = String(routeSeqNumber);
+        iconWrapper.appendChild(seqBadge);
+      }
+
       const customEmojiIcon = L.divIcon({
-        html: `
-          <div class="relative flex items-center justify-center">
-            ${
-              !isGeocoded
-                ? `<div class="absolute -inset-2 rounded-full bg-amber-500/25 blur-xs animate-pulse"></div>`
-                : isActive
-                  ? `<div class="absolute -inset-2.5 rounded-full ${spec.pulse} blur-xs animate-ping"></div>`
-                  : isHovered
-                    ? `<div class="absolute -inset-3.5 rounded-full ${spec.pulse} blur-xs animate-pulse ring-4 ${spec.activeStroke}"></div>`
-                    : `<div class="absolute -inset-1 rounded-full ${spec.glow} blur-xs"></div>`
-            }
-            <div class="flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 shadow-md ${
-              isActive
-                ? "bg-white border-2 " +
-                  spec.border +
-                  " text-2xl scale-125 z-50 shadow-slate-400/55 ring-2 " +
-                  spec.activeStroke
-                : isHovered
-                  ? "bg-white border-2 " +
-                    spec.border +
-                    " text-2xl scale-120 z-40 shadow-slate-400/40"
-                  : !isGeocoded
-                    ? "bg-amber-50 border border-amber-500/40 opacity-90 scale-95"
-                    : "bg-white border border-slate-300 hover:border-slate-500 text-xl"
-            } cursor-pointer hover:scale-110 active:scale-95">
-              <span>${place.emoji || "📍"}</span>
-            </div>
-            ${
-              !isGeocoded
-                ? `<div class="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-500 text-[8px] font-bold text-white border border-white">⏱️</div>`
-                : ""
-            }
-            ${
-              routeSeqNumber !== null && isGeocoded
-                ? `<div class="absolute -top-1 -left-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-[9px] font-mono font-bold text-white border border-white shadow-sm">${routeSeqNumber}</div>`
-                : ""
-            }
-          </div>
-        `,
+        html: iconWrapper,
         className: "custom-map-icon",
         iconSize: [44, 44],
         iconAnchor: [22, 22],
       });
 
-      // Add Leaflet popup description on hover/click interactions
-      const popupContent = `
-        <div class="p-2 select-none min-w-[160px]">
-          <div class="flex items-center gap-1.5 font-display font-semibold text-slate-900">
-            ${routeSeqNumber ? `<span class="bg-indigo-600 text-white text-[9px] font-mono px-1.5 py-0.5 rounded-sm select-none mr-1">Spot ${routeSeqNumber}</span>` : ""}
-            <span class="text-xl">${place.emoji}</span>
-            <span class="text-slate-950 font-bold">${place.name}</span>
-          </div>
-          <p class="mt-1.5 text-xs text-slate-700 leading-snug font-sans font-medium">${place.description}</p>
-          <div class="mt-2 text-[9px] font-mono text-slate-500 border-t border-slate-200 pt-1.5 flex items-center justify-between">
-            <span class="uppercase tracking-wider font-bold text-indigo-700">${place.category}</span>
-            <span class="${!isGeocoded ? "text-amber-700 font-bold" : "text-emerald-700 font-bold"}">
-              ${!isGeocoded ? "Locating..." : "Live Plot"}
-            </span>
-          </div>
-        </div>
-      `;
+      // Build Leaflet popup using DOM nodes and textContent (prevents XSS)
+      const popupContent = document.createElement("div");
+      popupContent.className = "p-2 select-none min-w-[160px]";
+
+      const popupHeader = document.createElement("div");
+      popupHeader.className =
+        "flex items-center gap-1.5 font-display font-semibold text-slate-900";
+
+      if (routeSeqNumber !== null) {
+        const spotNumEl = document.createElement("span");
+        spotNumEl.className =
+          "bg-indigo-600 text-white text-[9px] font-mono px-1.5 py-0.5 rounded-sm select-none mr-1";
+        spotNumEl.textContent = `Spot ${routeSeqNumber}`;
+        popupHeader.appendChild(spotNumEl);
+      }
+
+      const popupEmoji = document.createElement("span");
+      popupEmoji.className = "text-xl";
+      popupEmoji.textContent = place.emoji || "📍";
+      popupHeader.appendChild(popupEmoji);
+
+      const popupName = document.createElement("span");
+      popupName.className = "text-slate-950 font-bold";
+      popupName.textContent = place.name;
+      popupHeader.appendChild(popupName);
+      popupContent.appendChild(popupHeader);
+
+      const popupDesc = document.createElement("p");
+      popupDesc.className =
+        "mt-1.5 text-xs text-slate-700 leading-snug font-sans font-medium";
+      popupDesc.textContent = place.description;
+      popupContent.appendChild(popupDesc);
+
+      const popupFooter = document.createElement("div");
+      popupFooter.className =
+        "mt-2 text-[9px] font-mono text-slate-500 border-t border-slate-200 pt-1.5 flex items-center justify-between";
+
+      const popupCategory = document.createElement("span");
+      popupCategory.className = "uppercase tracking-wider font-bold text-indigo-700";
+      popupCategory.textContent = place.category;
+      popupFooter.appendChild(popupCategory);
+
+      const popupStatus = document.createElement("span");
+      if (place.geocodingStatus === "success") {
+        popupStatus.className = "text-emerald-700 font-bold";
+        popupStatus.textContent = "Live Plot";
+      } else if (place.geocodingStatus === "loading") {
+        popupStatus.className = "text-amber-700 font-bold";
+        popupStatus.textContent = "Locating...";
+      } else if (place.geocodingStatus === "error") {
+        popupStatus.className = "text-rose-700 font-bold";
+        popupStatus.textContent = "Location unavailable";
+      } else {
+        popupStatus.className = "text-slate-600 font-bold";
+        popupStatus.textContent = "Pending";
+      }
+      popupFooter.appendChild(popupStatus);
+
+      popupContent.appendChild(popupFooter);
 
       if (markersRef.current[place.id]) {
         // Update existing marker's position + appearance
@@ -267,18 +368,21 @@ export default function MapContainer({
           marker.setZIndexOffset(0);
         }
       } else {
-        // Create new marker
+        // Create new marker with handlers reading latest place by ID (prevents stale closure)
+        const placeId = place.id;
         const marker = L.marker([lat, lng], { icon: customEmojiIcon }).addTo(
           map,
         );
 
-        // Set up click/hover interactions using refs to prevent closure trapping
         marker.on("click", () => {
-          onPlaceClickRef.current?.(place);
+          const latestPlace = placesByIdRef.current[placeId];
+          if (latestPlace) {
+            onPlaceClickRef.current?.(latestPlace);
+          }
         });
 
         marker.on("mouseover", () => {
-          onPlaceHoverRef.current?.(place.id);
+          onPlaceHoverRef.current?.(placeId);
         });
 
         marker.on("mouseout", () => {
@@ -286,10 +390,10 @@ export default function MapContainer({
         });
 
         marker.bindPopup(popupContent, { closeButton: false });
-        markersRef.current[place.id] = marker;
+        markersRef.current[placeId] = marker;
       }
     });
-  }, [places, activePlaceId, hoveredPlaceId, centerLocation]);
+  }, [places, activePlaceId, hoveredPlaceId]);
 
   // 4. Fire popup or pan map when activePlaceId changes inside core view
   useEffect(() => {
@@ -326,12 +430,16 @@ export default function MapContainer({
 
     const validCoordinates = places
       .map((p) => {
-        if (p.latitude !== null && p.longitude !== null) {
+        if (
+          hasValidCoords(p.latitude, p.longitude) &&
+          p.latitude !== null &&
+          p.longitude !== null
+        ) {
           return L.latLng(p.latitude, p.longitude);
         }
         return null;
       })
-      .filter((loc) => loc !== null);
+      .filter((loc): loc is L.LatLng => loc !== null);
 
     if (validCoordinates.length > 0) {
       const bounds = L.latLngBounds(validCoordinates);
@@ -355,15 +463,19 @@ export default function MapContainer({
 
     if (!showRouteLines) return;
 
-    // Filter places that have valid coordinates in their defined order
+    // Filter places that have valid coordinates in their defined order (0 is valid)
     const latLngs = places
       .map((place) => {
-        if (place.latitude !== null && place.longitude !== null) {
+        if (
+          hasValidCoords(place.latitude, place.longitude) &&
+          place.latitude !== null &&
+          place.longitude !== null
+        ) {
           return [place.latitude, place.longitude] as [number, number];
         }
         return null;
       })
-      .filter((coord) => coord !== null);
+      .filter((coord): coord is [number, number] => coord !== null);
 
     if (latLngs.length > 1) {
       // Glow polyline: broad translucent underlay simulating neon reflection
@@ -417,22 +529,36 @@ export default function MapContainer({
       )}
 
       {/* Absolute Real-Time Weather Widget Overlay in map */}
-      <div className="absolute top-4 right-4 z-40">
-        <WeatherWidget
-          latitude={
-            centerLocation?.latitude ??
-            (places.length > 0 ? places[0].latitude : 52.3676)
-          }
-          longitude={
-            centerLocation?.longitude ??
-            (places.length > 0 ? places[0].longitude : 4.9041)
-          }
-          locationName={
-            centerLocation?.name ??
-            (places.length > 0 ? places[0].name : "Amsterdam")
-          }
-        />
-      </div>
+      {(() => {
+        const firstValidPlace = places.find((p) =>
+          hasValidCoords(p.latitude, p.longitude),
+        );
+        const weatherCenter =
+          centerLocation &&
+          hasValidCoords(centerLocation.latitude, centerLocation.longitude)
+            ? centerLocation
+            : firstValidPlace &&
+                firstValidPlace.latitude !== null &&
+                firstValidPlace.longitude !== null
+              ? {
+                  name: firstValidPlace.name,
+                  latitude: firstValidPlace.latitude,
+                  longitude: firstValidPlace.longitude,
+                }
+              : null;
+
+        if (!weatherCenter) return null;
+
+        return (
+          <div className="absolute top-4 right-4 z-40">
+            <WeatherWidget
+              latitude={weatherCenter.latitude}
+              longitude={weatherCenter.longitude}
+              locationName={weatherCenter.name}
+            />
+          </div>
+        );
+      })()}
 
       <div
         id="map-genie-canvas"

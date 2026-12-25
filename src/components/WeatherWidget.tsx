@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Wind,
   Droplets,
@@ -33,6 +33,22 @@ interface WeatherData {
   time: string;
 }
 
+function hasValidCoords(
+  latitude: number | null,
+  longitude: number | null,
+): boolean {
+  return (
+    typeof latitude === "number" &&
+    Number.isFinite(latitude) &&
+    latitude >= -90 &&
+    latitude <= 90 &&
+    typeof longitude === "number" &&
+    Number.isFinite(longitude) &&
+    longitude >= -180 &&
+    longitude <= 180
+  );
+}
+
 export default function WeatherWidget({
   latitude,
   longitude,
@@ -42,43 +58,86 @@ export default function WeatherWidget({
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [isFahrenheit, setIsFahrenheit] = useState<boolean>(true);
+  const activeControllerRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef<number>(0);
+
+  const coordsValid = hasValidCoords(latitude, longitude);
 
   // Fetch weather data from Open-Meteo API when location shifts
-  const fetchWeather = async () => {
-    if (latitude === null || longitude === null) return;
+  const fetchWeather = useCallback(async () => {
+    if (!coordsValid || latitude === null || longitude === null) {
+      activeControllerRef.current?.abort();
+      activeControllerRef.current = null;
+      setWeather(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
+    // Abort any in-flight request before starting a new one
+    activeControllerRef.current?.abort();
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+    const requestId = ++requestIdRef.current;
+
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 10000); // 10 second timeout
+
     setLoading(true);
     setError(null);
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
-
     try {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&timezone=auto`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(String(latitude))}&longitude=${encodeURIComponent(String(longitude))}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&wind_speed_unit=mph&timezone=auto`;
       const response = await fetch(url, { signal: controller.signal });
       if (!response.ok) {
         throw new Error("Failed to retrieve forecast data");
       }
       const data = await response.json();
-      const current = data.current;
+      const current = data?.current;
+      if (
+        !current ||
+        typeof current.temperature_2m !== "number" ||
+        !Number.isFinite(current.temperature_2m) ||
+        typeof current.apparent_temperature !== "number" ||
+        !Number.isFinite(current.apparent_temperature) ||
+        typeof current.relative_humidity_2m !== "number" ||
+        !Number.isFinite(current.relative_humidity_2m) ||
+        typeof current.wind_speed_10m !== "number" ||
+        !Number.isFinite(current.wind_speed_10m) ||
+        typeof current.weather_code !== "number" ||
+        !Number.isFinite(current.weather_code) ||
+        typeof current.time !== "string"
+      ) {
+        throw new Error("Unexpected forecast payload");
+      }
 
-      const tempC = Math.round(current.temperature_2m);
-      const appC = Math.round(current.apparent_temperature);
+      if (requestId !== requestIdRef.current) return;
+
+      const rawTempC = current.temperature_2m;
+      const rawAppC = current.apparent_temperature;
 
       setWeather({
-        temperatureC: tempC,
-        temperatureF: Math.round((tempC * 9) / 5 + 32),
-        humidity: current.relative_humidity_2m,
+        temperatureC: Math.round(rawTempC),
+        temperatureF: Math.round((rawTempC * 9) / 5 + 32),
+        humidity: Math.round(current.relative_humidity_2m),
         windSpeed: Math.round(current.wind_speed_10m),
-        apparentTempC: appC,
-        apparentTempF: Math.round((appC * 9) / 5 + 32),
+        apparentTempC: Math.round(rawAppC),
+        apparentTempF: Math.round((rawAppC * 9) / 5 + 32),
         weatherCode: current.weather_code,
         time: new Date(current.time).toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
         }),
       });
-    } catch (err: any) {
-      if (err.name === "AbortError") {
+    } catch (err: unknown) {
+      if (requestId !== requestIdRef.current) return;
+      if (err instanceof Error && err.name === "AbortError") {
+        if (!timedOut) {
+          return;
+        }
         console.warn("Weather data fetch timed out");
       } else {
         console.error("Weather Fetch Error:", err);
@@ -86,15 +145,24 @@ export default function WeatherWidget({
       setError("Unavailable");
     } finally {
       clearTimeout(timeoutId);
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
+      if (activeControllerRef.current === controller) {
+        activeControllerRef.current = null;
+      }
     }
-  };
+  }, [coordsValid, latitude, longitude]);
 
   useEffect(() => {
     fetchWeather();
-  }, [latitude, longitude]);
+    return () => {
+      activeControllerRef.current?.abort();
+      activeControllerRef.current = null;
+    };
+  }, [fetchWeather]);
 
-  if (latitude === null || longitude === null) return null;
+  if (!coordsValid) return null;
 
   // Render weather illustration matched to live WMO Code
   const getWeatherDecoration = (code: number) => {

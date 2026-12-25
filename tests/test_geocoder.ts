@@ -73,12 +73,10 @@ async function testSuccessfulGeocoding() {
   global.fetch = async () =>
     ({
       ok: true,
-      json: async () => [
-        {
-          lat: "52.3676",
-          lon: "4.9041",
-        },
-      ],
+      json: async () => ({
+        latitude: 52.3676,
+        longitude: 4.9041,
+      }),
     }) as any;
 
   const result = await geocodeAddress("Amsterdam");
@@ -86,6 +84,23 @@ async function testSuccessfulGeocoding() {
     console.log("✅ Passed: Correctly parsed latitude and longitude.");
   } else {
     throw new Error(`FAIL: Unexpected result: ${JSON.stringify(result)}`);
+  }
+
+  console.log("🧪 Test: Zero Coordinates Treated as Valid");
+  global.fetch = async () =>
+    ({
+      ok: true,
+      json: async () => ({
+        latitude: 0,
+        longitude: 0,
+      }),
+    }) as any;
+
+  const zeroResult = await geocodeAddress("Null Island");
+  if (zeroResult && zeroResult.lat === 0 && zeroResult.lng === 0) {
+    console.log("✅ Passed: (0, 0) treated as valid coordinates.");
+  } else {
+    throw new Error(`FAIL: Expected (0, 0), got ${JSON.stringify(zeroResult)}`);
   }
 }
 

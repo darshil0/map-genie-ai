@@ -96,9 +96,14 @@ export default function ItineraryAnalytics({
   // Compute stats
   const totalSpots = places.length;
 
-  // Georeference rate
+  // Georeference rate: count only explicitly resolved spots with valid finite coordinates (0 is valid)
   const geocodedCount = places.filter(
-    (p) => p.latitude !== null && p.longitude !== null,
+    (p) =>
+      p.geocodingStatus === "success" &&
+      typeof p.latitude === "number" &&
+      Number.isFinite(p.latitude) &&
+      typeof p.longitude === "number" &&
+      Number.isFinite(p.longitude),
   ).length;
   const geocodeRate = Math.round((geocodedCount / totalSpots) * 100);
 

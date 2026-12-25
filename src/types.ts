@@ -53,6 +53,7 @@ export interface GeminiSuggestion {
 }
 
 export interface GeminiChatResponse {
+  mode: "append" | "replace";
   resolvedLocation: {
     name: string;
     latitude: number;

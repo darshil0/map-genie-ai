@@ -323,7 +323,7 @@ deploy.env.local
 mongod.lock
 
 # Local data stores
-data/
+/data/
 data.json
 .data/
 

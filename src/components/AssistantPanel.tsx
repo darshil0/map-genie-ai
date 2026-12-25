@@ -22,6 +22,7 @@ import {
   MicOff,
   Info,
   Send,
+  AlertCircle,
 } from "lucide-react";
 import { Message, Place } from "../types";
 import ItineraryAnalytics from "./ItineraryAnalytics";
@@ -52,10 +53,11 @@ interface AssistantPanelProps {
   handleExportItinerary: () => void;
   handleCreateFromScratch: () => void;
   handleMovePlace: (
-    index: number,
+    placeId: string,
     direction: "up" | "down",
     e?: React.MouseEvent,
   ) => void;
+  handleRetryGeocode: (placeId: string, e?: React.MouseEvent) => void;
   chatBottomRef: React.RefObject<HTMLDivElement | null>;
   micError: string | null;
   toggleListening: () => void;
@@ -85,6 +87,7 @@ export default function AssistantPanel({
   handleExportItinerary,
   handleCreateFromScratch,
   handleMovePlace,
+  handleRetryGeocode,
   chatBottomRef,
   micError,
   toggleListening,
@@ -270,6 +273,31 @@ export default function AssistantPanel({
                           </div>
                         )}
 
+                        {place.geocodingStatus === "loading" && (
+                          <div className="mt-2 flex items-center gap-1.5 text-[10px] font-mono text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1 rounded-lg">
+                            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                            <span className="font-bold">Locating...</span>
+                          </div>
+                        )}
+
+                        {place.geocodingStatus === "error" && (
+                          <div className="mt-2 flex items-center justify-between gap-2 text-[10px] font-mono text-rose-800 bg-rose-50 border border-rose-200 px-2 py-1 rounded-lg">
+                            <span className="flex items-center gap-1 min-w-0">
+                              <AlertCircle className="w-3 h-3 shrink-0" />
+                              <span className="truncate font-bold">
+                                Location could not be found
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => handleRetryGeocode(place.id, e)}
+                              className="shrink-0 px-2 py-0.5 rounded bg-white border border-rose-300 text-rose-700 hover:bg-rose-600 hover:text-white hover:border-rose-600 font-bold transition-colors cursor-pointer"
+                            >
+                              Retry
+                            </button>
+                          </div>
+                        )}
+
                         <div className="mt-2 text-[9px] text-[var(--text-muted)] font-mono flex items-center gap-1 border-t border-[var(--border)] pt-1.5 select-none">
                           <MapPin className="w-3 border-none" />
                           <span
@@ -402,7 +430,7 @@ export default function AssistantPanel({
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
-                              onClick={(e) => handleMovePlace(index, "up", e)}
+                              onClick={(e) => handleMovePlace(place.id, "up", e)}
                               disabled={isFirst}
                               className="p-1 rounded bg-[var(--bg)] border border-[var(--border)] text-[var(--text-muted)] hover:text-indigo-600 hover:border-indigo-300 disabled:opacity-20 cursor-pointer transition-all"
                               title="Move Node Up"
@@ -410,7 +438,7 @@ export default function AssistantPanel({
                               <ArrowUp className="w-3 h-3" />
                             </button>
                             <button
-                              onClick={(e) => handleMovePlace(index, "down", e)}
+                              onClick={(e) => handleMovePlace(place.id, "down", e)}
                               disabled={isLast}
                               className="p-1 rounded bg-[var(--bg)] border border-[var(--border)] text-[var(--text-muted)] hover:text-indigo-600 hover:border-indigo-300 disabled:opacity-20 cursor-pointer transition-all"
                               title="Move Node Down"
@@ -444,6 +472,31 @@ export default function AssistantPanel({
                               Match Vibe:
                             </span>{" "}
                             {place.whyMatch}
+                          </div>
+                        )}
+
+                        {place.geocodingStatus === "loading" && (
+                          <div className="ml-2 mt-2 flex items-center gap-1.5 text-[10px] font-mono text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1 rounded-lg">
+                            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                            <span className="font-bold">Locating...</span>
+                          </div>
+                        )}
+
+                        {place.geocodingStatus === "error" && (
+                          <div className="ml-2 mt-2 flex items-center justify-between gap-2 text-[10px] font-mono text-rose-800 bg-rose-50 border border-rose-200 px-2 py-1 rounded-lg">
+                            <span className="flex items-center gap-1 min-w-0">
+                              <AlertCircle className="w-3 h-3 shrink-0" />
+                              <span className="truncate font-bold">
+                                Location could not be found
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => handleRetryGeocode(place.id, e)}
+                              className="shrink-0 px-2 py-0.5 rounded bg-white border border-rose-300 text-rose-700 hover:bg-rose-600 hover:text-white hover:border-rose-600 font-bold transition-colors cursor-pointer"
+                            >
+                              Retry
+                            </button>
                           </div>
                         )}
 
