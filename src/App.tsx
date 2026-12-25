@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from "react";
-import { Place, Message, MapLocation } from "./types";
+import React, { useState, useEffect, useRef, useMemo } from "react";
+import { Place, Message, MapLocation, SavedRoute } from "./types";
 import { geocodeAddress } from "./utils/geocoder";
 import { US_STATES_DATA } from "./data/usStatesData";
 import ControlPanel from "./components/ControlPanel";
@@ -195,12 +195,6 @@ function isValidMessage(value: unknown): value is Message {
   );
 }
 
-interface SavedRoute {
-  name: string;
-  places: Place[];
-  centerLocation: MapLocation | null;
-}
-
 function normalizeSavedRoute(value: unknown): SavedRoute | null {
   if (typeof value !== "object" || value === null) return null;
   const obj = value as Record<string, unknown>;
@@ -334,7 +328,7 @@ export default function App() {
       const welcomeMsg: Message = {
         id: "welcome",
         sender: "assistant",
-        text: "✨ Welcome to **Map Genie**! I'm your AI travel sidekick. Tell or speak to me who or what you are looking for—e.g., 'cozy coffee shops in Amsterdam' or 'jazz bars in Tokyo'. \n\nI will generate high-fidelity place cards and map markers on our dark map. You can continue chatting to refine these lists or add nearby highlights (like 'parks nearby' after 'restaurants') without starting over!",
+        text: "✨ Welcome to **Map Genie**! I'm your AI travel sidekick. Tell or speak to me who or what you are looking for—e.g., 'cozy coffee shops in Amsterdam' or 'jazz bars in Tokyo'. \n\nI will generate high-fidelity place cards and map markers on our clean light map. You can continue chatting to refine these lists or add nearby highlights (like 'parks nearby' after 'restaurants') without starting over!",
         timestamp: new Date().toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
@@ -342,20 +336,6 @@ export default function App() {
         places: [],
       };
       setMessages([welcomeMsg]);
-    }
-
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          console.log(
-            "Device Geolocation obtained successfully:",
-            pos.coords.latitude,
-            pos.coords.longitude,
-          );
-        },
-        (err) =>
-          console.log("Device Geolocation not available or rejected.", err),
-      );
     }
   }, []);
 
@@ -966,9 +946,13 @@ export default function App() {
     }
   };
 
-  // Filter places based on active category chips
-  const filteredPlaces = places.filter((place) =>
-    selectedCategories.includes(place.category || "custom"),
+  // Memoize filtered places so map effects do not rerun unnecessarily every render
+  const filteredPlaces = useMemo(
+    () =>
+      places.filter((place) =>
+        selectedCategories.includes(place.category || "custom"),
+      ),
+    [places, selectedCategories],
   );
 
   const toggleCategoryFilter = (catId: string) => {
@@ -1044,6 +1028,7 @@ export default function App() {
         setActiveTab={setActiveTab}
         setIsFormOpen={setIsFormOpen}
         filteredPlaces={filteredPlaces}
+        totalPlacesCount={places.length}
         messages={messages}
         isLoading={isLoading}
         activePlaceId={activePlaceId}

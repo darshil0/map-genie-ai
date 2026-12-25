@@ -5,7 +5,7 @@
 
 import React from "react";
 import { Layers, RotateCcw, Save, Trash2 } from "lucide-react";
-import { Place } from "../types";
+import { Place, SavedRoute } from "../types";
 import { US_STATES_DATA } from "../data/usStatesData";
 
 interface CategoryChip {
@@ -13,11 +13,6 @@ interface CategoryChip {
   label: string;
   emoji: string;
   color: string;
-}
-
-interface SavedRoute {
-  name: string;
-  [key: string]: any;
 }
 
 interface ControlPanelProps {

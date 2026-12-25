@@ -22,6 +22,12 @@ export interface MapLocation {
   longitude: number;
 }
 
+export interface SavedRoute {
+  name: string;
+  places: Place[];
+  centerLocation: MapLocation | null;
+}
+
 export interface Message {
   id: string;
   sender: "user" | "assistant";

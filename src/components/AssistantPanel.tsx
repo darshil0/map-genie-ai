@@ -32,12 +32,27 @@ interface StarterPrompt {
   icon: string;
 }
 
+function renderBoldText(text: string): React.ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, index) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={index} className="font-bold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={index}>{part}</React.Fragment>;
+  });
+}
+
 interface AssistantPanelProps {
   mobileActiveTab: string;
   activeTab: "ai" | "planner";
   setActiveTab: (tab: "ai" | "planner") => void;
   setIsFormOpen: (val: boolean) => void;
   filteredPlaces: Place[];
+  totalPlacesCount: number;
   messages: Message[];
   isLoading: boolean;
   activePlaceId: string | null;
@@ -72,6 +87,7 @@ export default function AssistantPanel({
   setActiveTab,
   setIsFormOpen,
   filteredPlaces,
+  totalPlacesCount,
   messages,
   isLoading,
   activePlaceId,
@@ -170,8 +186,14 @@ export default function AssistantPanel({
                       : "bg-[var(--surface2)] text-[var(--text)] border border-[var(--border)] rounded-tl-none font-sans"
                   }`}
                 >
-                  <div className="prose prose-sm whitespace-pre-line text-[var(--text)] font-medium">
-                    {msg.text}
+                  <div
+                    className={`prose prose-sm whitespace-pre-line font-medium ${
+                      msg.sender === "user"
+                        ? "text-white"
+                        : "text-[var(--text)]"
+                    }`}
+                  >
+                    {renderBoldText(msg.text)}
                   </div>
                 </div>
               </div>
@@ -355,9 +377,9 @@ export default function AssistantPanel({
                 <button
                   type="button"
                   onClick={handleExportItinerary}
-                  disabled={filteredPlaces.length === 0}
+                  disabled={totalPlacesCount === 0}
                   className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 border border-emerald-500/50 bg-emerald-50 hover:bg-emerald-600 disabled:opacity-40 disabled:hover:bg-emerald-50 text-emerald-800 hover:text-white rounded-lg text-[10px] font-bold transition-all cursor-pointer"
-                  title="Export to JSON"
+                  title="Export all places to JSON"
                 >
                   <Download className="w-3 h-3 text-emerald-700 group-hover:text-white" />
                   <span>Export JSON</span>

@@ -4,23 +4,36 @@ All notable changes to Map-Genie are documented below. This project follows the 
 
 ## [Unreleased]
 
+---
+
+## [1.9.0] - 2026-12-24
+
+### Added
+- Server-side `GET /api/geocode` proxy with a shared 1 req/s Nominatim queue, bounded in-memory cache, 8s timeout, and configurable `NOMINATIM_CONTACT` `User-Agent`.
+- Explicit `"Locating..."` status, `"Location could not be found"` notice, and per-spot **Retry** action for failed geocodes.
+- Server-validated `mode` (`"append"` | `"replace"`) field in the Gemini response schema to replace client-side keyword refinement detection.
+- `engines` field requiring Node.js `>=22.0.0` and `@types/react` / `@types/react-dom` dev dependencies with TypeScript `strict` mode enabled.
+
 ### Fixed
-- Hardened the Nominatim geocoder to gracefully handle empty input, failed fetches, malformed JSON, and invalid coordinate values.
-- Improved backend request validation to reject malformed chat payloads before Gemini calls are attempted.
-- Prevented server startup from crashing when `GEMINI_API_KEY` is missing during local development or test runs.
-- Added the missing React TypeScript packages required for the project to compile cleanly.
-
-### Documentation
-- Refreshed `README.md` to match the current Node/Express + React app structure and local setup workflow.
-
-### Removed
-- Removed the unused `backend_python/` FastAPI backend and its CI/config references (Node/Express is the sole backend).
+- Kept new spots at `null` coordinates with `geocodingStatus: "loading"` until geocoding succeeds, removed all random coordinate jitter, and treated `0` as a valid coordinate across map, bounds, route, analytics, and weather paths.
+- Fixed reordering to swap by place ID so Up/Down controls work accurately with category filters enabled.
+- Bound Leaflet marker event handlers to the latest place object via `placesByIdRef` instead of creation-time closures.
+- Guarded all `localStorage` `JSON.parse` calls with shape validators, removed `map_genie_location` when cleared, avoided nested React state setters, and protected async geocode updates against overwriting in-flight user edits.
+- Re-geocoded edited spots only when their address changes or existing coordinates are missing.
+- Updated `WeatherWidget` to request `wind_speed_unit=mph`, abort stale requests safely, and compute Fahrenheit from unrounded Celsius values.
+- Replaced raw bold markers with safe React `<strong>` rendering, fixed user chat bubble text contrast, updated welcome text to match light map tiles, aligned the Export JSON button disabled state with total saved places, removed the unused `navigator.geolocation` request, and memoized `filteredPlaces`.
+- Replaced stub/live backend tests with mocked integration tests against the real Express `app` and guaranteed non-zero exit codes on failure.
 
 ### Security
 - Built Leaflet marker and popup content using safe DOM nodes (`textContent`) instead of HTML string interpolation.
 - Hardened `/api/chat` with strict payload validation, per-IP rate limiting (10 req/min), 30s timeout, response schema validation, and generic error responses.
 - Split build output into `dist/client` and `dist/server.cjs` so production only serves client assets.
+- Upgraded `Dockerfile` and CI to Node.js 22, switched to `npm ci --omit=dev`, ran the container as the non-root `node` user, and made CI fail on high/critical production vulnerabilities.
 - Switched Gemini model selection to `process.env.GEMINI_MODEL` defaulting to `gemini-3.8-flash`.
+- Ran `npm audit fix` (without `--force`) to resolve upgradeable advisories.
+
+### Removed
+- Removed the unused `backend_python/` FastAPI backend and its CI/config references (Node/Express is the sole backend).
 
 ---
 

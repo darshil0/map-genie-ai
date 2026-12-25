@@ -452,9 +452,29 @@ function enqueueGeocode(rawQuery: string): Promise<{ status: number; body: Recor
 }
 
 // Lazy loader for GoogleGenAI to avoid crashing at startup if the API key is absent
-let aiClient: GoogleGenAI | null = null;
+export interface GeminiContentClient {
+  models: {
+    generateContent: (params: {
+      model: string;
+      contents: string;
+      config: Record<string, unknown>;
+    }) => Promise<{ text?: string }>;
+  };
+}
 
-function getGeminiClient(): GoogleGenAI | null {
+let aiClient: GeminiContentClient | null = null;
+
+export function setGeminiClientForTesting(client: GeminiContentClient | null): void {
+  aiClient = client;
+}
+
+export function resetServerStateForTesting(): void {
+  rateLimitStore.clear();
+  geocodeCache.clear();
+  lastNominatimCallAt = 0;
+}
+
+function getGeminiClient(): GeminiContentClient | null {
   if (!aiClient) {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {

@@ -39,7 +39,7 @@ Map-Genie turns a natural-language prompt like "cozy coffee shops in Amsterdam" 
 
 ### Prerequisites
 
-- Node.js 18 or newer
+- Node.js 22 or newer
 - A Google Gemini API key from https://ai.google.dev/
 
 ### Installation
@@ -57,10 +57,12 @@ Map-Genie turns a natural-language prompt like "cozy coffee shops in Amsterdam" 
    npm install
    ```
 
-3. Create a `.env` file in the project root:
+3. Create a `.env` file in the project root (see `.env.example`):
 
    ```env
    GEMINI_API_KEY=your_api_key_here
+   GEMINI_MODEL=gemini-3.8-flash
+   NOMINATIM_CONTACT=you@example.com
    ```
 
 4. Start the development server:
@@ -108,6 +110,14 @@ Returns:
 }
 ```
 
+### Geocode lookup
+
+```http
+GET /api/geocode?q=Amsterdam+Central+Station
+```
+
+Proxies requests to OpenStreetMap Nominatim through a shared server-side queue (1 req/s), with an in-memory cache, 8s timeout, and `User-Agent` contact read from `NOMINATIM_CONTACT`. Returns `{ "latitude": number, "longitude": number }`, or `400` / `404` / `502` / `504`.
+
 ### Chat recommendations
 
 ```http
@@ -131,8 +141,9 @@ Body:
 }
 ```
 
-The server validates the request, calls Gemini, and returns structured JSON with:
+The server validates the request, enforces a 10 req/min per-IP rate limit, calls Gemini, and returns structured JSON with:
 
+- `mode` (`"append"` or `"replace"`)
 - `resolvedLocation`
 - `aiResponseText`
 - `spots`
@@ -194,7 +205,7 @@ Run the test suite:
 npm test
 ```
 
-The suite validates the geocoder utility and the backend schema assumptions used by Gemini responses.
+The suite tests the geocoder utility and the real Express API routes with Gemini and Nominatim mocked (no live external API calls). Any failed assertion exits non-zero.
 
 ---
 

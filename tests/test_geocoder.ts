@@ -117,6 +117,7 @@ async function runTests() {
     console.log("=========================================");
   } catch (error) {
     console.error("🚨 Geocoder Test failed:", error);
+    process.exitCode = 1;
   } finally {
     global.fetch = originalFetch;
   }

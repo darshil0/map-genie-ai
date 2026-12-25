@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: "20"
+  NODE_VERSION: "22"
   IMAGE_NAME: map-genie
   BUILD_ARTIFACT_NAME: map-genie-dist
 
@@ -117,8 +117,7 @@ jobs:
       fail-fast: false
       matrix:
         node-version:
-          - "18"
-          - "20"
+          - "22"
 
     steps:
       - name: Checkout repository
@@ -138,7 +137,6 @@ jobs:
         run: npm test
         env:
           NODE_ENV: test
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || 'test_key' }}
 
   # ============================================================================
   # STAGE 3: SECURITY SCANNING
@@ -164,7 +162,6 @@ jobs:
 
       - name: Run npm production dependency audit
         run: npm audit --omit=dev --audit-level=high
-        continue-on-error: true
 
   # ============================================================================
   # STAGE 4: BUILD CONTAINER IMAGE
