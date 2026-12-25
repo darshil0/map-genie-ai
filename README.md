@@ -1,31 +1,34 @@
-# 🧞‍♂️ Map-Genie
+# Map-Genie
 
-Your AI-powered travel sidekick for finding, planning, and saving place recommendations on a live map.
+Your AI-powered travel sidekick for finding, planning, and saving place recommendations on a live light-mode map.
 
-Map-Genie turns a natural-language prompt like "cozy coffee shops in Amsterdam" or "hidden temples near Kyoto" into a dynamic itinerary: it generates place suggestions, maps them, and lets you refine your search without losing context.
+Map-Genie turns a natural-language prompt like "cozy coffee shops in Amsterdam" or "hidden temples near Kyoto" into a dynamic itinerary: it generates place suggestions, geocodes them through a queued server proxy, displays live local weather and analytics, and lets you refine your search without losing context.
 
 ---
 
 ## Features
 
 - Voice or text search with browser speech input
-- Gemini-powered itinerary and recommendation generation
-- Interactive map with category-based filtering
-- Custom place add/edit workflow with geocoding
-- Saved routes and itinerary export to JSON
-- Built-in US state itinerary presets
-- Refinement-aware chat context while keeping the same destination area
+- Gemini-powered itinerary and recommendation generation with server-validated `mode` (`"append"` or `"replace"`) for follow-up refinements
+- Interactive Leaflet map (CartoDB Positron light tiles) with category-based filtering, route polylines, and safe DOM-built markers/popups
+- Custom place add/edit workflow with queued Nominatim geocoding, `"Locating..."` status indicators, visible errors, and per-spot **Retry**
+- Sequential route reordering by place ID (works accurately with category filters active)
+- Live local weather widget powered by Open-Meteo (`°F`/`°C`, wind in mph, stale-request cancellation)
+- Real-time itinerary analytics showing total stops, primary vibe, category breakdown, and resolved geocode rate
+- Built-in US state itinerary presets, saved routes in `localStorage`, and JSON export
+- High-contrast light paper theme with safe bold formatting in chat
 
 ---
 
 ## Tech stack
 
-- Frontend: React 19 + TypeScript + Vite
-- Styling: Tailwind CSS
+- Frontend: React 19 + TypeScript (`strict`) + Vite 6
+- Styling: Tailwind CSS v4
 - Maps: Leaflet
-- Backend: Express.js + Node.js
-- AI: Google Gemini (`gemini-3.8-flash` default via `GEMINI_MODEL`)
-- Geocoding: OpenStreetMap Nominatim
+- Backend: Express.js + Node.js 22+
+- AI: Google Gemini (`gemini-3.8-flash` default via `GEMINI_MODEL`, server-side only)
+- Geocoding: OpenStreetMap Nominatim (via queued, cached `GET /api/geocode` proxy)
+- Weather: Open-Meteo API
 
 ---
 
@@ -39,7 +42,7 @@ Map-Genie turns a natural-language prompt like "cozy coffee shops in Amsterdam" 
 
 ### Prerequisites
 
-- Node.js 22 or newer
+- Node.js 22 or newer (`engines.node: ">=22.0.0"`)
 - A Google Gemini API key from https://ai.google.dev/
 
 ### Installation
@@ -54,14 +57,16 @@ Map-Genie turns a natural-language prompt like "cozy coffee shops in Amsterdam" 
 2. Install dependencies:
 
    ```bash
-   npm install
+   npm ci
    ```
 
-3. Create a `.env` file in the project root (see `.env.example`):
+3. Copy `.env.example` to `.env` and fill in your values:
 
    ```env
-   GEMINI_API_KEY=your_api_key_here
+   GEMINI_API_KEY=your_gemini_api_key_here
    GEMINI_MODEL=gemini-3.8-flash
+   PORT=3000
+   NODE_ENV=development
    NOMINATIM_CONTACT=you@example.com
    ```
 
@@ -77,23 +82,34 @@ Map-Genie turns a natural-language prompt like "cozy coffee shops in Amsterdam" 
    http://localhost:3000
    ```
 
+### Environment variables
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `GEMINI_API_KEY` | Yes (for `/api/chat`) | — | Server-side Google Gemini API key; never exposed to the browser |
+| `GEMINI_MODEL` | No | `gemini-3.8-flash` | Gemini model ID used by `/api/chat` |
+| `PORT` | No | `3000` | HTTP port bound by Express |
+| `NODE_ENV` | No | `development` | Set to `production` when running built bundles directly |
+| `NOMINATIM_CONTACT` | No | Project URL | Contact email or URL sent in the server-side Nominatim `User-Agent` header |
+
 ---
 
 ## Scripts
 
 ```bash
-npm run dev     # Start the Vite + Express development server
-npm run build   # Build frontend and server bundle
-npm run start   # Run the production server
-npm run test    # Run geocoder and backend assertion tests
-npm run lint    # Type-check the project with TypeScript
+npm run dev     # Start the Express + Vite middleware development server
+npm run build   # Build client to dist/client and production server to dist/server.cjs
+npm run start   # Run the production server (dist/server.cjs; serves only dist/client)
+npm run clean   # Remove the dist/ directory
+npm run test    # Run geocoder unit tests and mocked Express integration tests
+npm run lint    # Type-check the project with TypeScript (strict mode)
 ```
 
 ---
 
 ## API
 
-The app exposes a lightweight Express API used by the frontend.
+The Express server exposes the following JSON endpoints. Unknown `/api/*` routes return JSON `404`, and malformed JSON request bodies return JSON `400`.
 
 ### Health check
 
@@ -101,12 +117,12 @@ The app exposes a lightweight Express API used by the frontend.
 GET /api/health
 ```
 
-Returns:
+Returns `200`:
 
 ```json
 {
   "status": "healthy",
-  "timestamp": "2026-10-09T00:00:00.000Z"
+  "timestamp": "2026-12-24T00:00:00.000Z"
 }
 ```
 
@@ -116,7 +132,14 @@ Returns:
 GET /api/geocode?q=Amsterdam+Central+Station
 ```
 
-Proxies requests to OpenStreetMap Nominatim through a shared server-side queue (1 req/s), with an in-memory cache, 8s timeout, and `User-Agent` contact read from `NOMINATIM_CONTACT`. Returns `{ "latitude": number, "longitude": number }`, or `400` / `404` / `502` / `504`.
+Proxies geocoding requests to OpenStreetMap Nominatim through one shared FIFO queue rate-limited to **1 request/second**, with a bounded in-memory cache (1h hit TTL, 2m miss TTL, max 500 entries), an 8s upstream timeout, and a `User-Agent` header built from `NOMINATIM_CONTACT`.
+
+- Query param `q`: required, trimmed length 1–300 characters
+- `200`: `{ "latitude": number, "longitude": number }` (treats `0` as a valid coordinate)
+- `400`: missing or out-of-range `q`
+- `404`: location not found
+- `502`: upstream Nominatim error or invalid response
+- `504`: upstream timeout
 
 ### Chat recommendations
 
@@ -141,12 +164,38 @@ Body:
 }
 ```
 
-The server validates the request, enforces a 10 req/min per-IP rate limit, calls Gemini, and returns structured JSON with:
+Validation and protection:
+- JSON body limit: `64kb`
+- `message`: required string, 1–2000 characters after trimming
+- `history`: optional array of `{ sender: "user" | "assistant", text: string }`; server keeps the last 20 entries and caps each `text` at 2000 characters
+- `currentLocation`: optional object with finite `latitude` (`[-90, 90]`) and `longitude` (`[-180, 180]`)
+- Rate limit: `10 requests/minute` per IP (`429` with `Retry-After` header)
+- Upstream Gemini timeout: `30s` (`504`)
+- Strict response schema validation (`502` on invalid model output) and generic error responses
 
-- `mode` (`"append"` or `"replace"`)
-- `resolvedLocation`
-- `aiResponseText`
-- `spots`
+Response (`200`):
+
+```json
+{
+  "mode": "replace",
+  "resolvedLocation": {
+    "name": "Amsterdam, Netherlands",
+    "latitude": 52.3676,
+    "longitude": 4.9041
+  },
+  "aiResponseText": "Here are some cozy coffee shops in Amsterdam.",
+  "spots": [
+    {
+      "name": "Cafe Winkel 43",
+      "description": "Classic neighborhood spot known for its apple pie and coffee.",
+      "whyMatch": "Warm, lively atmosphere in the Jordaan.",
+      "emoji": "☕",
+      "address": "Noordermarkt 43, Amsterdam, Netherlands",
+      "category": "cafe"
+    }
+  ]
+}
+```
 
 ---
 
@@ -154,22 +203,74 @@ The server validates the request, enforces a 10 req/min per-IP rate limit, calls
 
 ```text
 .
+├── .github/
+│   └── workflows/
+│       └── ci-cd.yml
+├── docs/
+│   └── archive/
+│       └── legacy-prototype.html
 ├── src/
 │   ├── App.tsx
 │   ├── main.tsx
+│   ├── index.css
 │   ├── types.ts
 │   ├── components/
+│   │   ├── AssistantPanel.tsx
+│   │   ├── ControlPanel.tsx
+│   │   ├── ItineraryAnalytics.tsx
+│   │   ├── MapContainer.tsx
+│   │   ├── MapPanel.tsx
+│   │   ├── MobileNav.tsx
+│   │   ├── PlaceForm.tsx
+│   │   └── WeatherWidget.tsx
 │   ├── data/
+│   │   └── usStatesData.ts
 │   ├── server/
+│   │   └── server.ts
 │   └── utils/
+│       └── geocoder.ts
 ├── tests/
+│   ├── test_backend.ts
+│   └── test_geocoder.ts
+├── .env.example
+├── CHANGELOG.md
+├── Dockerfile
+├── LICENSE
+├── README.md
 ├── package.json
 ├── tsconfig.json
-├── vite.config.ts
-├── .env.example
-├── README.md
-└── LICENSE
+└── vite.config.ts
 ```
+
+---
+
+## Docker
+
+Build the bundles first, then build and run the Node 22 Alpine image (runs as the non-root `node` user and installs only production dependencies via `npm ci --omit=dev`):
+
+```bash
+npm run build
+docker build -t map-genie:local .
+docker run --rm -p 3000:3000 --env-file .env map-genie:local
+```
+
+---
+
+## Testing & CI
+
+Run the checks locally:
+
+```bash
+npm run lint
+npm run build
+npm test
+npm audit --omit=dev --audit-level=high
+```
+
+- `tests/test_geocoder.ts` verifies `/api/geocode` client parsing, error handling, and `(0, 0)` coordinates.
+- `tests/test_backend.ts` mounts the real Express `app` on an ephemeral port with Gemini and Nominatim mocked (no live external API calls). It covers `/api/health`, `404` unknown API routes, `400` malformed JSON and invalid payloads, `502` schema failures, `429` rate limiting, queue spacing (`>= 1s`), caching, and `NOMINATIM_CONTACT` `User-Agent` headers.
+- Both suites exit non-zero on any failure.
+- GitHub Actions runs on Node 22 and fails on high or critical production dependency vulnerabilities.
 
 ---
 
@@ -177,35 +278,32 @@ The server validates the request, enforces a 10 req/min per-IP rate limit, calls
 
 ### Search for places
 
-Type a prompt like:
+Type or speak a prompt like:
 
 > "Best ramen spots in Shinjuku with a traditional vibe"
 
-### Add your own place
+### Add or edit your own place
 
-Use the planner form to add a custom location, then let the app geocode it automatically.
+Open **Planner Workspace**, add a custom spot with its name and address, and wait for geocoding to finish (`"Locating..."`). Editing a spot's address clears its old coordinates and re-geocodes automatically; if geocoding fails, click **Retry** on the card.
 
 ### Refine the search
 
 Follow up with prompts such as:
 
-> "Parks nearby" 
+> "Parks nearby"
 > "More historical options"
 > "Places to sit and relax"
 
-The app keeps the same geographic context unless the user explicitly changes location.
+The model returns `mode: "append"` to add highlights to the current destination without replacing existing stops, or `mode: "replace"` when starting a fresh search.
 
 ---
 
-## Testing
+## Security notes
 
-Run the test suite:
-
-```bash
-npm test
-```
-
-The suite tests the geocoder utility and the real Express API routes with Gemini and Nominatim mocked (no live external API calls). Any failed assertion exits non-zero.
+- `GEMINI_API_KEY` stays strictly server-side; the server never logs API keys or full user prompt text.
+- Leaflet marker icons and popups are constructed with DOM nodes and `textContent` rather than HTML string interpolation.
+- Chat bold formatting renders React `<strong>` elements without raw HTML injection.
+- Production builds output `dist/client` and `dist/server.cjs` separately; the server serves only `dist/client` and blocks source/bundle/env paths.
 
 ---
 
@@ -214,7 +312,7 @@ The suite tests the geocoder utility and the real Express API routes with Gemini
 1. Fork the repository.
 2. Create a feature branch.
 3. Make your changes.
-4. Run `npm run lint` and `npm test`.
+4. Run `npm run lint`, `npm run build`, and `npm test`.
 5. Open a pull request.
 
 ---
