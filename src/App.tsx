@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Place, Message, MapLocation, SavedRoute } from "./types";
 import { geocodeAddress } from "./utils/geocoder";
+import { computeLegDistancesKm, computeTotalDistanceKm } from "./utils/route";
 import { US_STATES_DATA } from "./data/usStatesData";
 import ControlPanel from "./components/ControlPanel";
 import MapPanel from "./components/MapPanel";
@@ -223,9 +224,19 @@ export default function App() {
   );
   const [activePlaceId, setActivePlaceId] = useState<string | null>(null);
   const [inputMessage, setInputMessage] = useState("");
+  const [mapSearchQuery, setMapSearchQuery] = useState("");
+  const [isSearchingMap, setIsSearchingMap] = useState(false);
+  const [mapSearchError, setMapSearchError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [listeningTarget, setListeningTarget] = useState<"map" | "chat" | null>(
+    null,
+  );
   const [micError, setMicError] = useState<string | null>(null);
+  const [importFeedback, setImportFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   // Layout states (3 Panels / 4 Mobile Tabs / Layers)
   const [activeTab, setActiveTab] = useState<"ai" | "planner">("ai");
@@ -268,6 +279,7 @@ export default function App() {
 
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
+  const listeningTargetRef = useRef<"map" | "chat">("chat");
   const placesRef = useRef<Place[]>(places);
   const selectedCategoriesRef = useRef<string[]>(selectedCategories);
 
@@ -381,7 +393,12 @@ export default function App() {
       rec.onresult = (event: any) => {
         const transcript = event.results[0][0].transcript;
         if (transcript) {
-          setInputMessage(transcript);
+          if (listeningTargetRef.current === "map") {
+            setMapSearchError(null);
+            setMapSearchQuery(transcript);
+          } else {
+            setInputMessage(transcript);
+          }
         }
       };
 
@@ -391,18 +408,20 @@ export default function App() {
           "Microphone error occurred. Try speaking clearly or type instead.",
         );
         setIsListening(false);
+        setListeningTarget(null);
       };
 
       rec.onend = () => {
         setIsListening(false);
+        setListeningTarget(null);
       };
 
       recognitionRef.current = rec;
     }
   }, []);
 
-  // Toggle voice recognition
-  const toggleListening = () => {
+  // Toggle voice recognition for either the map search bar or the chat input
+  const toggleListening = (target: "map" | "chat") => {
     if (!recognitionRef.current) {
       setMicError(
         "Speech recognition is not fully supported in this browser. Try Google Chrome or Safari.",
@@ -412,13 +431,56 @@ export default function App() {
 
     if (isListening) {
       recognitionRef.current.stop();
-    } else {
-      setMicError(null);
-      try {
-        recognitionRef.current.start();
-      } catch (err) {
-        console.warn("Speech session failed to target:", err);
+      setListeningTarget(null);
+      if (listeningTargetRef.current === target) {
+        return;
       }
+    }
+
+    listeningTargetRef.current = target;
+    setListeningTarget(target);
+    setMicError(null);
+    try {
+      recognitionRef.current.start();
+    } catch (err) {
+      console.warn("Speech session failed to target:", err);
+      setListeningTarget(null);
+    }
+  };
+
+  // Update map search input while clearing stale errors
+  const handleMapSearchQueryChange = (val: string) => {
+    setMapSearchQuery(val);
+    if (mapSearchError) {
+      setMapSearchError(null);
+    }
+  };
+
+  // Geocode and pan map independently without sending a chat message
+  const handleMapSearch = async () => {
+    const trimmed = mapSearchQuery.trim();
+    if (!trimmed || isSearchingMap) return;
+
+    setIsSearchingMap(true);
+    setMapSearchError(null);
+
+    try {
+      const coords = await geocodeAddress(trimmed);
+      if (coords && isValidLat(coords.lat) && isValidLng(coords.lng)) {
+        setCurrentLocation({
+          name: trimmed,
+          latitude: coords.lat,
+          longitude: coords.lng,
+        });
+        setActivePlaceId(null);
+        setMapSearchQuery("");
+      } else {
+        setMapSearchError(`Could not locate "${trimmed}"`);
+      }
+    } catch {
+      setMapSearchError("Location lookup failed. Try again.");
+    } finally {
+      setIsSearchingMap(false);
     }
   };
 
@@ -650,16 +712,32 @@ export default function App() {
     });
   };
 
+  // Drag-and-drop reorder by place ID (works accurately with category filters active)
+  const handleReorderPlace = (sourceId: string, targetId: string) => {
+    if (sourceId === targetId) return;
+    setPlaces((currentList) => {
+      const fromIndex = currentList.findIndex((p) => p.id === sourceId);
+      const toIndex = currentList.findIndex((p) => p.id === targetId);
+      if (fromIndex === -1 || toIndex === -1) return currentList;
+
+      const nextList = [...currentList];
+      const [moved] = nextList.splice(fromIndex, 1);
+      nextList.splice(toIndex, 0, moved);
+      return nextList;
+    });
+  };
+
   // Full manual reset to construct itinerary completely from scratch
   const handleCreateFromScratch = () => {
     setPlaces([]);
     setCurrentLocation(null);
     setActivePlaceId(null);
+    setImportFeedback(null);
     setMessages([
       {
         id: `scratch-${Date.now()}`,
         sender: "assistant",
-        text: "🆕 **New Custom Itinerary Initiated from Scratch!**\n\nUse the form below to pin and custom-build your personal travel locations manually, or switch back to the AI chat whenever you need on-the-fly suggestions in seconds.",
+        text: "🆕 **New Custom Itinerary Initiated from Scratch!**\n\nUse the form to pin and custom-build your personal travel locations manually, or switch back to the AI chat whenever you need on-the-fly suggestions in seconds.",
         timestamp: new Date().toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
@@ -671,11 +749,125 @@ export default function App() {
     openAddForm();
   };
 
+  // Import previously exported JSON itinerary safely (supports { places, centerLocation } or raw Place[])
+  const handleImportItinerary = async (file: File) => {
+    const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+    if (file.size > MAX_IMPORT_BYTES) {
+      setImportFeedback({
+        type: "error",
+        text: "File is too large (max 2 MB).",
+      });
+      return;
+    }
+
+    try {
+      const rawText = await file.text();
+      const parsed = safeJsonParse(rawText);
+      if (parsed === null) {
+        setImportFeedback({
+          type: "error",
+          text: "Invalid JSON file.",
+        });
+        return;
+      }
+
+      const rawPlaces = Array.isArray(parsed)
+        ? parsed
+        : typeof parsed === "object" &&
+            Array.isArray((parsed as Record<string, unknown>).places)
+          ? ((parsed as Record<string, unknown>).places as unknown[])
+          : null;
+
+      if (!rawPlaces) {
+        setImportFeedback({
+          type: "error",
+          text: "Expected an itinerary JSON with a places array.",
+        });
+        return;
+      }
+
+      const seenIds = new Set<string>();
+      const importedPlaces: Place[] = [];
+      rawPlaces.forEach((entry, idx) => {
+        const normalized = normalizePlace(entry);
+        if (!normalized) return;
+        let uniqueId = normalized.id;
+        if (seenIds.has(uniqueId)) {
+          uniqueId = `${uniqueId}-${Date.now()}-${idx}`;
+        }
+        seenIds.add(uniqueId);
+        const hasCoords =
+          normalized.latitude !== null &&
+          normalized.longitude !== null &&
+          hasValidCoords(normalized.latitude, normalized.longitude);
+        importedPlaces.push({
+          ...normalized,
+          id: uniqueId,
+          geocodingStatus: hasCoords ? "success" : "loading",
+          latitude: hasCoords ? normalized.latitude : null,
+          longitude: hasCoords ? normalized.longitude : null,
+        });
+      });
+
+      if (importedPlaces.length === 0) {
+        setImportFeedback({
+          type: "error",
+          text: "No valid places found in the selected file.",
+        });
+        return;
+      }
+
+      const rawCenter =
+        !Array.isArray(parsed) && typeof parsed === "object"
+          ? (parsed as Record<string, unknown>).centerLocation
+          : null;
+      const validCenter = isValidLocation(rawCenter) ? rawCenter : null;
+      const firstPlotted = importedPlaces.find(
+        (p) =>
+          p.latitude !== null &&
+          p.longitude !== null &&
+          hasValidCoords(p.latitude, p.longitude),
+      );
+
+      setPlaces(importedPlaces);
+      if (validCenter) {
+        setCurrentLocation(validCenter);
+      } else if (
+        firstPlotted &&
+        firstPlotted.latitude !== null &&
+        firstPlotted.longitude !== null
+      ) {
+        setCurrentLocation({
+          name: firstPlotted.name,
+          latitude: firstPlotted.latitude,
+          longitude: firstPlotted.longitude,
+        });
+      }
+      setActivePlaceId(importedPlaces[0].id);
+      setActiveTab("planner");
+      setImportFeedback({
+        type: "success",
+        text: `Imported ${importedPlaces.length} ${importedPlaces.length === 1 ? "spot" : "spots"}.`,
+      });
+
+      // Geocode any imported spots that lacked coordinates
+      importedPlaces
+        .filter((p) => p.geocodingStatus === "loading" && p.address.trim())
+        .forEach((spot) => {
+          void geocodePlaceById(spot.id, spot.address, false);
+        });
+    } catch {
+      setImportFeedback({
+        type: "error",
+        text: "Could not read the selected file.",
+      });
+    }
+  };
+
   // Export current itinerary to a downloadable JSON file
   const handleExportItinerary = () => {
     if (places.length === 0) return;
 
-    // Create an object with metadata and current places
     const exportData = {
       appName: "Map Genie Itinerary",
       exportedAt: new Date().toISOString(),
@@ -690,6 +882,7 @@ export default function App() {
           address,
           latitude,
           longitude,
+          geocodingStatus,
           whyMatch,
         }) => ({
           id,
@@ -700,6 +893,7 @@ export default function App() {
           address,
           latitude,
           longitude,
+          geocodingStatus,
           whyMatch,
         }),
       ),
@@ -955,6 +1149,16 @@ export default function App() {
     [places, selectedCategories],
   );
 
+  const legDistancesKm = useMemo(
+    () => computeLegDistancesKm(filteredPlaces),
+    [filteredPlaces],
+  );
+
+  const totalDistanceKm = useMemo(
+    () => computeTotalDistanceKm(filteredPlaces),
+    [filteredPlaces],
+  );
+
   const toggleCategoryFilter = (catId: string) => {
     if (selectedCategories.includes(catId)) {
       setSelectedCategories(selectedCategories.filter((id) => id !== catId));
@@ -1016,10 +1220,12 @@ export default function App() {
         showGridLines={showGridLines}
         toggleListening={toggleListening}
         isListening={isListening}
-        isLoading={isLoading}
-        inputMessage={inputMessage}
-        setInputMessage={setInputMessage}
-        handleSendMessage={handleSendMessage}
+        listeningTarget={listeningTarget}
+        mapSearchQuery={mapSearchQuery}
+        setMapSearchQuery={handleMapSearchQueryChange}
+        isSearchingMap={isSearchingMap}
+        mapSearchError={mapSearchError}
+        handleMapSearch={handleMapSearch}
       />
 
       <AssistantPanel
@@ -1029,6 +1235,8 @@ export default function App() {
         setIsFormOpen={setIsFormOpen}
         filteredPlaces={filteredPlaces}
         totalPlacesCount={places.length}
+        legDistancesKm={legDistancesKm}
+        totalDistanceKm={totalDistanceKm}
         messages={messages}
         isLoading={isLoading}
         activePlaceId={activePlaceId}
@@ -1042,13 +1250,17 @@ export default function App() {
         categoryLabels={CATEGORY_LABELS}
         openAddForm={openAddForm}
         handleExportItinerary={handleExportItinerary}
+        handleImportItinerary={handleImportItinerary}
+        importFeedback={importFeedback}
         handleCreateFromScratch={handleCreateFromScratch}
         handleMovePlace={handleMovePlace}
+        handleReorderPlace={handleReorderPlace}
         handleRetryGeocode={handleRetryGeocode}
         chatBottomRef={chatBottomRef}
         micError={micError}
         toggleListening={toggleListening}
         isListening={isListening}
+        listeningTarget={listeningTarget}
         inputMessage={inputMessage}
         setInputMessage={setInputMessage}
       />

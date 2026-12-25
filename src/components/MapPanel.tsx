@@ -4,7 +4,7 @@
  */
 
 import React from "react";
-import { Mic, MicOff, Send } from "lucide-react";
+import { Loader2, Mic, MicOff, Search, AlertCircle } from "lucide-react";
 import MapContainer from "./MapContainer";
 import { Place, MapLocation } from "../types";
 
@@ -18,12 +18,14 @@ interface MapPanelProps {
   currentLocation: MapLocation | null;
   showRouteLines: boolean;
   showGridLines: boolean;
-  toggleListening: () => void;
+  toggleListening: (target: "map" | "chat") => void;
   isListening: boolean;
-  isLoading: boolean;
-  inputMessage: string;
-  setInputMessage: (val: string) => void;
-  handleSendMessage: (customText?: string) => void;
+  listeningTarget: "map" | "chat" | null;
+  mapSearchQuery: string;
+  setMapSearchQuery: (val: string) => void;
+  isSearchingMap: boolean;
+  mapSearchError: string | null;
+  handleMapSearch: () => void;
 }
 
 export default function MapPanel({
@@ -38,11 +40,15 @@ export default function MapPanel({
   showGridLines,
   toggleListening,
   isListening,
-  isLoading,
-  inputMessage,
-  setInputMessage,
-  handleSendMessage,
+  listeningTarget,
+  mapSearchQuery,
+  setMapSearchQuery,
+  isSearchingMap,
+  mapSearchError,
+  handleMapSearch,
 }: MapPanelProps) {
+  const isMapMicActive = isListening && listeningTarget === "map";
+
   return (
     <main
       id="center-spatial-panel-column"
@@ -63,55 +69,72 @@ export default function MapPanel({
         showGridLines={showGridLines}
       />
 
-      {/* FLOATING AI PROMPT ENGINE AT THE BOTTOM */}
-      <div className="absolute bottom-6 inset-x-4 max-w-lg mx-auto z-30 select-none pb-4 md:pb-0">
-        <div className="w-full bg-[var(--surface-blur)] backdrop-blur-md border border-[var(--border)] rounded-2xl p-2 flex items-center gap-2 shadow-2xl transition-all">
-          {/* Custom browser-microphone voice input */}
+      {/* FLOATING MAP PLACE SEARCH BAR */}
+      <div className="absolute bottom-6 inset-x-4 max-w-md mx-auto z-30 select-none pb-4 md:pb-0 space-y-1.5">
+        {mapSearchError && (
+          <div
+            role="status"
+            className="mx-auto w-fit max-w-full flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-mono font-bold shadow-md"
+          >
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{mapSearchError}</span>
+          </div>
+        )}
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleMapSearch();
+          }}
+          className="w-full bg-[var(--surface-blur)] backdrop-blur-md border border-[var(--border)] rounded-2xl p-2 flex items-center gap-2 shadow-xl"
+        >
           <button
-            onClick={toggleListening}
+            onClick={() => toggleListening("map")}
             type="button"
             className={`p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-center shrink-0 ${
-              isListening
+              isMapMicActive
                 ? "bg-rose-600 border-rose-500 text-white shadow-lg animate-pulse"
                 : "bg-[var(--bg)] border-[var(--border)] text-[var(--text-muted)] hover:text-indigo-600 hover:border-indigo-300"
             }`}
             title={
-              isListening ? "Click to stop listening" : "Speak into search"
+              isMapMicActive ? "Stop voice search" : "Speak a place to locate"
             }
           >
-            {isListening ? (
+            {isMapMicActive ? (
               <Mic className="w-4 h-4 animate-bounce" />
             ) : (
               <MicOff className="w-4 h-4" />
             )}
           </button>
 
-          {/* FLOATING PROMPT ENTRY INPUT */}
           <div className="flex-1 relative">
             <input
               type="text"
-              disabled={isLoading}
-              value={inputMessage}
-              onChange={(e) => setInputMessage(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleSendMessage();
-              }}
+              disabled={isSearchingMap}
+              value={mapSearchQuery}
+              onChange={(e) => setMapSearchQuery(e.target.value)}
               placeholder={
-                isListening
-                  ? "Listening closely... Speak now!"
-                  : "Search places (e.g. scenic vistas Mallorca)..."
+                isMapMicActive
+                  ? "Listening for a place..."
+                  : "Jump to a place or address..."
               }
-              className="w-full bg-[var(--bg)] border border-[var(--border)] text-xs py-2.5 pl-3 pr-9 rounded-xl focus:outline-none focus:border-indigo-600 transition-all placeholder:text-[var(--text-muted)] disabled:opacity-50 text-[var(--text)] font-semibold"
+              aria-label="Search map location"
+              className="w-full bg-[var(--bg)] border border-[var(--border)] text-xs py-2.5 pl-3 pr-10 rounded-xl focus:outline-none focus:border-indigo-600 transition-all placeholder:text-[var(--text-muted)] disabled:opacity-50 text-[var(--text)] font-semibold"
             />
             <button
-              onClick={() => handleSendMessage()}
-              disabled={isLoading || !inputMessage.trim()}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-45 disabled:bg-transparent disabled:text-slate-500 transition-all cursor-pointer"
+              type="submit"
+              disabled={isSearchingMap || !mapSearchQuery.trim()}
+              aria-label="Locate place on map"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg bg-teal-700 hover:bg-teal-600 text-white disabled:opacity-45 disabled:bg-transparent disabled:text-slate-500 transition-all cursor-pointer"
             >
-              <Send className="w-3 h-3" />
+              {isSearchingMap ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Search className="w-3.5 h-3.5" />
+              )}
             </button>
           </div>
-        </div>
+        </form>
       </div>
     </main>
   );

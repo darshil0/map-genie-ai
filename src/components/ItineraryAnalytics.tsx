@@ -3,222 +3,191 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from "react";
+import React, { useState } from "react";
 import { Place } from "../types";
-import { BarChart3, Sparkles, Map } from "lucide-react";
+import { BarChart3, Sparkles, Map, ChevronDown, ChevronUp, Route } from "lucide-react";
+import { formatDistance, hasValidCoordinates } from "../utils/route";
 
 interface ItineraryAnalyticsProps {
   places: Place[];
+  totalDistanceKm?: number | null;
 }
 
-const CATEGORY_COLORS: Record<
-  string,
-  { text: string; bg: string; border: string; bar: string }
-> = {
-  cafe: {
-    text: "text-indigo-400",
-    bg: "bg-indigo-500/10",
-    border: "border-indigo-500/20",
-    bar: "bg-indigo-500",
-  },
-  restaurant: {
-    text: "text-rose-400",
-    bg: "bg-rose-500/10",
-    border: "border-rose-500/20",
-    bar: "bg-rose-500",
-  },
-  museum: {
-    text: "text-purple-400",
-    bg: "bg-purple-500/10",
-    border: "border-purple-500/20",
-    bar: "bg-purple-500",
-  },
-  temple: {
-    text: "text-amber-500",
-    bg: "bg-amber-500/10",
-    border: "border-amber-500/20",
-    bar: "bg-amber-500",
-  },
-  park: {
-    text: "text-emerald-400",
-    bg: "bg-emerald-500/10",
-    border: "border-emerald-500/20",
-    bar: "bg-emerald-500",
-  },
-  "scenic-overlook": {
-    text: "text-sky-400",
-    bg: "bg-sky-500/10",
-    border: "border-sky-500/20",
-    bar: "bg-sky-500",
-  },
-  historic: {
-    text: "text-yellow-500",
-    bg: "bg-yellow-500/10",
-    border: "border-yellow-500/20",
-    bar: "bg-yellow-500",
-  },
-  custom: {
-    text: "text-slate-400",
-    bg: "bg-slate-500/10",
-    border: "border-slate-500/20",
-    bar: "bg-slate-400",
-  },
+const CATEGORY_COLORS: Record<string, { text: string; bar: string }> = {
+  cafe: { text: "text-indigo-700", bar: "bg-indigo-600" },
+  restaurant: { text: "text-rose-700", bar: "bg-rose-600" },
+  museum: { text: "text-purple-700", bar: "bg-purple-600" },
+  temple: { text: "text-amber-800", bar: "bg-amber-600" },
+  park: { text: "text-emerald-800", bar: "bg-emerald-600" },
+  "scenic-overlook": { text: "text-sky-800", bar: "bg-sky-600" },
+  historic: { text: "text-yellow-800", bar: "bg-yellow-600" },
+  custom: { text: "text-slate-700", bar: "bg-slate-600" },
 };
 
 const CATEGORY_LABEL: Record<string, string> = {
-  cafe: "Café Lounge",
-  restaurant: "Dining / Food",
-  museum: "Fine Art / Exhibition",
-  temple: "Sacred Temple / Shrine",
-  park: "Nature Park / Garden",
-  "scenic-overlook": "Clifftop Overlook",
-  historic: "Historic Castle Site",
-  custom: "Manual Custom Spot",
+  cafe: "Cafe",
+  restaurant: "Dining",
+  museum: "Museum",
+  temple: "Temple",
+  park: "Park",
+  "scenic-overlook": "Overlook",
+  historic: "Historic",
+  custom: "Custom",
 };
-
-// Static category catalog for consistent ordering
-const CATEGORY_CATALOG = [
-  "cafe",
-  "restaurant",
-  "museum",
-  "temple",
-  "park",
-  "scenic-overlook",
-  "historic",
-  "custom",
-];
 
 export default function ItineraryAnalytics({
   places,
+  totalDistanceKm = null,
 }: ItineraryAnalyticsProps) {
+  const [isExpanded, setIsExpanded] = useState(false);
+
   if (places.length === 0) return null;
 
-  // Compute stats
   const totalSpots = places.length;
 
-  // Georeference rate: count only explicitly resolved spots with valid finite coordinates (0 is valid)
   const geocodedCount = places.filter(
     (p) =>
       p.geocodingStatus === "success" &&
-      typeof p.latitude === "number" &&
-      Number.isFinite(p.latitude) &&
-      typeof p.longitude === "number" &&
-      Number.isFinite(p.longitude),
+      hasValidCoordinates(p.latitude, p.longitude),
   ).length;
   const geocodeRate = Math.round((geocodedCount / totalSpots) * 100);
 
-  // Category counts
   const catDistribution: Record<string, number> = {};
   places.forEach((place) => {
     const cat = place.category || "custom";
     catDistribution[cat] = (catDistribution[cat] || 0) + 1;
   });
 
-  // Sort categories by frequency
   const sortedCategories = Object.entries(catDistribution).sort(
     (a, b) => b[1] - a[1],
   );
   const primaryVibe =
     sortedCategories.length > 0
       ? CATEGORY_LABEL[sortedCategories[0][0]] || sortedCategories[0][0]
-      : "Exploratory";
+      : "Mixed";
 
   return (
-    <div className="p-3 border rounded-2xl glass-panel space-y-3.5 shadow-xl select-none">
-      {/* Analytics Card Header */}
-      <div className="flex items-center justify-between border-b border-white/5 pb-2">
-        <span className="text-[10px] uppercase font-bold font-mono tracking-widest text-indigo-400 flex items-center gap-1.5">
-          <BarChart3 className="w-3.5 h-3.5 text-indigo-400" />
-          <span>Spatial Analytics Matrix</span>
+    <div className="rounded-2xl bg-white border border-[var(--border)] shadow-sm select-none overflow-hidden">
+      {/* Collapsible Header */}
+      <button
+        type="button"
+        onClick={() => setIsExpanded((prev) => !prev)}
+        aria-expanded={isExpanded}
+        className="w-full flex items-center justify-between px-3 py-2.5 hover:bg-[var(--surface2)]/70 transition-colors cursor-pointer text-left"
+      >
+        <span className="text-[10px] uppercase font-bold font-mono tracking-wider text-indigo-700 flex items-center gap-1.5 min-w-0">
+          <BarChart3 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+          <span>Itinerary Summary</span>
         </span>
-        <span className="text-[9px] px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 font-mono">
-          Live Telemetry
-        </span>
-      </div>
-
-      {/* Grid KPI Summary Widgets */}
-      <div className="grid grid-cols-2 gap-2 text-left">
-        {/* Total stop count */}
-        <div className="p-2 bg-white/2 rounded-xl border border-white/5 space-y-0.5">
-          <span className="text-[8px] uppercase tracking-wider text-slate-500 font-mono">
-            Total Stops
+        <span className="flex items-center gap-2 text-[10px] font-mono font-semibold text-[var(--text-muted)] shrink-0">
+          <span>
+            {totalSpots} {totalSpots === 1 ? "stop" : "stops"}
+            {totalDistanceKm !== null ? ` · ${formatDistance(totalDistanceKm)}` : ""}
           </span>
-          <div className="flex items-baseline gap-1">
-            <span className="text-xl font-display font-medium text-white">
-              {totalSpots}
-            </span>
-            <span className="text-[10px] text-slate-400">places</span>
-          </div>
-        </div>
-
-        {/* Primary Intended Vibe */}
-        <div className="p-2 bg-white/2 rounded-xl border border-white/5 space-y-0.5 truncate">
-          <span className="text-[8px] uppercase tracking-wider text-slate-500 font-mono">
-            Primary Atmosphere
-          </span>
-          <div className="flex items-center gap-1 mt-0.5 font-sans">
-            <Sparkles className="w-3 h-3 text-indigo-400 shrink-0" />
-            <span className="text-xs font-semibold text-slate-200 truncate">
-              {primaryVibe}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Categories Horizontal Bar Distribution */}
-      <div className="space-y-2 text-left">
-        <span className="text-[9px] uppercase tracking-wider font-mono text-slate-400">
-          Category Density distribution
+          {isExpanded ? (
+            <ChevronUp className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+          ) : (
+            <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+          )}
         </span>
-        <div className="space-y-1.5 max-h-[140px] overflow-y-auto pr-1">
-          {sortedCategories.map(([catKey, count]) => {
-            const percentage = totalSpots > 0 ? (count / totalSpots) * 100 : 0;
-            const style = CATEGORY_COLORS[catKey] || CATEGORY_COLORS.custom;
+      </button>
 
-            return (
-              <div key={catKey} className="group flex flex-col space-y-1">
-                <div className="flex items-center justify-between text-[10px] font-mono">
-                  <span className="text-slate-300 flex items-center gap-1 shrink-0">
-                    <span className="text-slate-400 w-4 font-normal text-right">
-                      {count}x
-                    </span>
-                    <span className={`font-semibold ${style.text}`}>
-                      {CATEGORY_LABEL[catKey] || catKey}
-                    </span>
-                  </span>
-                  <span className="text-slate-500 text-[9px]">
-                    {Math.round(percentage)}%
-                  </span>
-                </div>
-                {/* Horizontal Progress bar container */}
-                <div className="h-1.5 w-full bg-slate-900/60 rounded-full overflow-hidden border border-white/5">
-                  <div
-                    className={`h-full rounded-full transition-all duration-700 ease-out ${style.bar}`}
-                    style={{ width: `${percentage}%` }}
-                  />
-                </div>
+      {isExpanded && (
+        <div className="px-3 pb-3 pt-2 border-t border-[var(--border)] space-y-3">
+          {/* KPI Summary Widgets */}
+          <div className="grid grid-cols-2 gap-2 text-left">
+            <div className="p-2 bg-[var(--surface2)] rounded-xl border border-[var(--border)] space-y-0.5">
+              <span className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] font-mono font-semibold">
+                Total Stops
+              </span>
+              <div className="flex items-baseline gap-1">
+                <span className="text-lg font-display font-bold text-[var(--text)] leading-tight">
+                  {totalSpots}
+                </span>
+                <span className="text-[10px] text-[var(--text-muted)] font-medium">
+                  places
+                </span>
               </div>
-            );
-          })}
-        </div>
-      </div>
+            </div>
 
-      {/* Geocode Health telemetry */}
-      <div className="flex items-center justify-between pt-2 border-t border-white/5 text-[9px] font-mono text-slate-400">
-        <span className="flex items-center gap-1">
-          <Map className="w-3.5 h-3.5 text-indigo-400" />
-          <span>Active Map Plot rate</span>
-        </span>
-        <span
-          className={
-            geocodeRate === 100
-              ? "text-emerald-400 font-bold"
-              : "text-indigo-300"
-          }
-        >
-          {geocodeRate}% resolved ({geocodedCount}/{totalSpots})
-        </span>
-      </div>
+            <div className="p-2 bg-[var(--surface2)] rounded-xl border border-[var(--border)] space-y-0.5 truncate">
+              <span className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] font-mono font-semibold">
+                Top Category
+              </span>
+              <div className="flex items-center gap-1 mt-0.5 font-sans">
+                <Sparkles className="w-3 h-3 text-indigo-600 shrink-0" />
+                <span className="text-xs font-bold text-[var(--text)] truncate">
+                  {primaryVibe}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {totalDistanceKm !== null && (
+            <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-teal-50 border border-teal-200 text-[10px] font-mono text-teal-900">
+              <span className="flex items-center gap-1.5 font-semibold">
+                <Route className="w-3.5 h-3.5 text-teal-700" />
+                <span>Est. Straight-Line Route</span>
+              </span>
+              <span className="font-bold">{formatDistance(totalDistanceKm)}</span>
+            </div>
+          )}
+
+          {/* Category Distribution */}
+          <div className="space-y-1.5 text-left">
+            <span className="text-[9px] uppercase tracking-wider font-mono font-semibold text-[var(--text-muted)]">
+              Category Breakdown
+            </span>
+            <div className="space-y-1.5 max-h-[120px] overflow-y-auto pr-1">
+              {sortedCategories.map(([catKey, count]) => {
+                const percentage = totalSpots > 0 ? (count / totalSpots) * 100 : 0;
+                const style = CATEGORY_COLORS[catKey] || CATEGORY_COLORS.custom;
+
+                return (
+                  <div key={catKey} className="flex flex-col space-y-1">
+                    <div className="flex items-center justify-between text-[10px] font-mono">
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[var(--text-muted)] w-4 text-right font-semibold">
+                          {count}x
+                        </span>
+                        <span className={`font-bold ${style.text}`}>
+                          {CATEGORY_LABEL[catKey] || catKey}
+                        </span>
+                      </span>
+                      <span className="text-[var(--text-muted)] text-[9px] font-semibold">
+                        {Math.round(percentage)}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full bg-slate-200/80 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ease-out ${style.bar}`}
+                        style={{ width: `${percentage}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Geocode Resolution Rate */}
+          <div className="flex items-center justify-between pt-2 border-t border-[var(--border)] text-[9px] font-mono text-[var(--text-muted)]">
+            <span className="flex items-center gap-1 font-semibold">
+              <Map className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Mapped Stops</span>
+            </span>
+            <span
+              className={
+                geocodeRate === 100
+                  ? "text-emerald-700 font-bold"
+                  : "text-indigo-700 font-bold"
+              }
+            >
+              {geocodeRate}% resolved ({geocodedCount}/{totalSpots})
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
