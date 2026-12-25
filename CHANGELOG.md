@@ -4,6 +4,26 @@ All notable changes to Map-Genie are documented below. This project follows the 
 
 ## [Unreleased]
 
+### Added
+- Independent floating map location search bar (`MapPanel`) decoupled from the right-panel AI chat composer, with target-scoped voice input (`"map"` vs `"chat"`).
+- Drag-and-drop stop reordering in the **Planner** tab (ID-based so reordering works accurately with category filters enabled).
+- Estimated straight-line leg distances between consecutive stops and total route distance via `src/utils/route.ts`, with unit tests in `tests/test_geocoder.ts`.
+- One-click Google Maps **Directions** link on every suggested and planned stop.
+- Safe JSON itinerary import (2 MB size cap, shape validation, duplicate ID deduplication, and automatic geocoding for stops missing coordinates) with inline status feedback, plus `geocodingStatus` included in JSON exports.
+
+### Changed
+- Rolled out a cohesive cartographic light-mode UI across `ControlPanel`, `MobileNav`, `MapContainer`, `MapPanel`, `AssistantPanel`, `ItineraryAnalytics`, `WeatherWidget`, and `PlaceForm`.
+- Converted `PlaceForm` into a centered modal dialog with backdrop click and `Escape` key dismissal.
+- Made `ItineraryAnalytics` collapsible (collapsed by default) and hairline-divided, with tabular numerals.
+- Simplified `WeatherWidget` into a flat single-elevation light card with a segmented `°F`/`°C` toggle and tabular numerals.
+- Aligned `index.html` Google Fonts (`Syne`, `DM Sans`, `JetBrains Mono`) and title/meta tags with the design tokens in `src/index.css`, and added `prefers-reduced-motion` and `:focus-visible` rules.
+- Harmonized category filter chips, replaced duplicate emojis beside icons with clean labels, and switched the Assistant/Planner switcher to a segmented control with single-elevation white cards.
+- Removed legacy unused CSS classes (`.bg-mesh-glow`, `.btn-tab`, `.glass-panel`) and decorative pulsing/pinging animations from pins, weather icons, and overlays.
+
+### Fixed
+- Fixed Tailwind CSS v4 spacing bug by moving base CSS resets inside `@layer base` in `src/index.css` so utility padding and margin classes apply properly.
+- Added bottom padding on mobile (`pb-16 lg:pb-0`) and adjusted floating map search bar offsets (`right-14 sm:inset-x-4`) so mobile controls clear both the fixed bottom navigation bar and Leaflet zoom buttons.
+
 ---
 
 ## [1.9.0] - 2026-12-24

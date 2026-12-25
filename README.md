@@ -8,15 +8,16 @@ Map-Genie turns a natural-language prompt like "cozy coffee shops in Amsterdam" 
 
 ## Features
 
-- Voice or text search with browser speech input
+- Independent map location search bar (geocodes and pans directly) and right-panel AI chat input, each with target-scoped voice input
 - Gemini-powered itinerary and recommendation generation with server-validated `mode` (`"append"` or `"replace"`) for follow-up refinements
-- Interactive Leaflet map (CartoDB Positron light tiles) with category-based filtering, route polylines, and safe DOM-built markers/popups
-- Custom place add/edit workflow with queued Nominatim geocoding, `"Locating..."` status indicators, visible errors, and per-spot **Retry**
-- Sequential route reordering by place ID (works accurately with category filters active)
-- Live local weather widget powered by Open-Meteo (`°F`/`°C`, wind in mph, stale-request cancellation)
-- Real-time itinerary analytics showing total stops, primary vibe, category breakdown, and resolved geocode rate
-- Built-in US state itinerary presets, saved routes in `localStorage`, and JSON export
-- High-contrast light paper theme with safe bold formatting in chat
+- Interactive Leaflet map (CartoDB Positron light tiles) with category-based filtering, dashed route polylines, optional coordinate grid, and safe DOM-built markers/popups
+- Centered modal add/edit dialog (`Escape` and backdrop dismiss) with queued Nominatim geocoding, `"Locating..."` status indicators, visible errors, and per-spot **Retry**
+- Sequential **Planner** tab with drag-and-drop and Up/Down reordering by place ID (works accurately with category filters active)
+- Estimated straight-line distances between stops and across the route, plus one-click Google Maps **Directions** links per stop
+- Flat light-mode live weather widget powered by Open-Meteo (segmented `°F`/`°C` toggle, wind in mph, stale-request cancellation)
+- Collapsible light-mode itinerary summary showing total stops, top category, estimated distance, category breakdown, and resolved geocode rate
+- Built-in US state itinerary presets, saved routes in `localStorage`, and safe JSON itinerary import/export (2 MB limit, shape validation, auto-geocoding for missing coordinates)
+- Crisp cartographic light theme (`Syne`, `DM Sans`, and `JetBrains Mono`) with accessible focus states, `prefers-reduced-motion` support, mobile bottom navigation clearance, and safe bold formatting in chat
 
 ---
 
@@ -228,7 +229,8 @@ Response (`200`):
 │   ├── server/
 │   │   └── server.ts
 │   └── utils/
-│       └── geocoder.ts
+│       ├── geocoder.ts
+│       └── route.ts
 ├── tests/
 │   ├── test_backend.ts
 │   └── test_geocoder.ts
@@ -237,6 +239,7 @@ Response (`200`):
 ├── Dockerfile
 ├── LICENSE
 ├── README.md
+├── index.html
 ├── package.json
 ├── tsconfig.json
 └── vite.config.ts
@@ -267,7 +270,7 @@ npm test
 npm audit --omit=dev --audit-level=high
 ```
 
-- `tests/test_geocoder.ts` verifies `/api/geocode` client parsing, error handling, and `(0, 0)` coordinates.
+- `tests/test_geocoder.ts` verifies `/api/geocode` client parsing, error handling, `(0, 0)` coordinates, Haversine route distance calculations, and Google Maps Directions URL generation.
 - `tests/test_backend.ts` mounts the real Express `app` on an ephemeral port with Gemini and Nominatim mocked (no live external API calls). It covers `/api/health`, `404` unknown API routes, `400` malformed JSON and invalid payloads, `502` schema failures, `429` rate limiting, queue spacing (`>= 1s`), caching, and `NOMINATIM_CONTACT` `User-Agent` headers.
 - Both suites exit non-zero on any failure.
 - GitHub Actions runs on Node 22 and fails on high or critical production dependency vulnerabilities.
@@ -276,15 +279,23 @@ npm audit --omit=dev --audit-level=high
 
 ## Usage examples
 
+### Jump to a location on the map
+
+Use the floating search bar at the bottom of the map (or its microphone button) to geocode and pan to any city or address without starting a chat prompt.
+
 ### Search for places
 
-Type or speak a prompt like:
+Type or speak a prompt in the **Assistant** panel composer, such as:
 
 > "Best ramen spots in Shinjuku with a traditional vibe"
 
-### Add or edit your own place
+### Plan, reorder, and export your route
 
-Open **Planner Workspace**, add a custom spot with its name and address, and wait for geocoding to finish (`"Locating..."`). Editing a spot's address clears its old coordinates and re-geocodes automatically; if geocoding fails, click **Retry** on the card.
+Open the **Planner** tab to:
+- Add or edit spots in the centered modal dialog; editing an address clears old coordinates and re-geocodes automatically (click **Retry** if a lookup fails).
+- Drag stops by their grip handle—or use the arrow buttons—to reorder your route and update leg distances.
+- Click **Directions** on any stop to open it in Google Maps.
+- **Import** a previously exported JSON itinerary (or **Export** your current stops, including `geocodingStatus`).
 
 ### Refine the search
 
