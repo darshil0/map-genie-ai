@@ -3,14 +3,33 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { MapLocation, Message, Place, SavedRoute } from "../types";
+import {
+  BudgetCurrency,
+  MapLocation,
+  Message,
+  Place,
+  SavedRoute,
+  TripBudget,
+} from "../types";
 
 export const STORAGE_KEYS = {
   messages: "map_genie_messages",
   places: "map_genie_places",
   location: "map_genie_location",
   savedRoutes: "map_genie_custom_saved_routes",
+  budget: "map_genie_budget",
 } as const;
+
+export const DEFAULT_TRIP_BUDGET: TripBudget = {
+  days: 3,
+  travelers: 1,
+  currency: "USD",
+  accommodationPerNight: 140,
+  diningPerPersonDay: 55,
+  activitiesPerPerson: 75,
+};
+
+const VALID_CURRENCIES = new Set<BudgetCurrency>(["USD", "EUR", "GBP", "JPY"]);
 
 const VALID_GEOCODING_STATUSES = new Set([
   "idle",
@@ -137,5 +156,44 @@ export function normalizeSavedRoute(value: unknown): SavedRoute | null {
     name: obj.name,
     places: normalizedPlaces,
     centerLocation: center,
+  };
+}
+
+function clampNonNegative(value: unknown, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(0, Math.round(value)));
+}
+
+export function normalizeTripBudget(value: unknown): TripBudget {
+  if (typeof value !== "object" || value === null) return { ...DEFAULT_TRIP_BUDGET };
+  const obj = value as Record<string, unknown>;
+  const currency =
+    typeof obj.currency === "string" &&
+    VALID_CURRENCIES.has(obj.currency as BudgetCurrency)
+      ? (obj.currency as BudgetCurrency)
+      : DEFAULT_TRIP_BUDGET.currency;
+
+  return {
+    days: Math.max(1, clampNonNegative(obj.days, 30, DEFAULT_TRIP_BUDGET.days)),
+    travelers: Math.max(
+      1,
+      clampNonNegative(obj.travelers, 20, DEFAULT_TRIP_BUDGET.travelers),
+    ),
+    currency,
+    accommodationPerNight: clampNonNegative(
+      obj.accommodationPerNight,
+      1000000,
+      DEFAULT_TRIP_BUDGET.accommodationPerNight,
+    ),
+    diningPerPersonDay: clampNonNegative(
+      obj.diningPerPersonDay,
+      1000000,
+      DEFAULT_TRIP_BUDGET.diningPerPersonDay,
+    ),
+    activitiesPerPerson: clampNonNegative(
+      obj.activitiesPerPerson,
+      1000000,
+      DEFAULT_TRIP_BUDGET.activitiesPerPerson,
+    ),
   };
 }

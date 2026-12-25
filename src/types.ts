@@ -28,6 +28,17 @@ export interface SavedRoute {
   centerLocation: MapLocation | null;
 }
 
+export type BudgetCurrency = "USD" | "EUR" | "GBP" | "JPY";
+
+export interface TripBudget {
+  days: number;
+  travelers: number;
+  currency: BudgetCurrency;
+  accommodationPerNight: number;
+  diningPerPersonDay: number;
+  activitiesPerPerson: number;
+}
+
 export interface Message {
   id: string;
   sender: "user" | "assistant";

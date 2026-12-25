@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { Message, Place } from "../../types";
 import ItineraryAnalytics from "./ItineraryAnalytics";
+import BudgetCalculator from "./BudgetCalculator";
 import {
   buildGoogleMapsDirectionsUrl,
   formatDistance,
@@ -551,6 +552,8 @@ export default function AssistantPanel({
                 </div>
               )}
             </div>
+
+            <BudgetCalculator places={filteredPlaces} />
 
             {filteredPlaces.length > 0 ? (
               <div className="space-y-2">
